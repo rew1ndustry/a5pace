@@ -23,4 +23,4 @@ One line each. Written 2026-11-12 so that a later session need not scan the tree
 - C units: `test_chip test_codec test_takefile test_store test_tank test_sync test_core test_job test_mix test_gate test_keeper test_mixparse`. Shell end to end: `test_runner test_start test_web test_sdl test_import test_click test_export test_recover test_rebuild test_cal`. `gate_diff`, `sync_diff` compare with asp4's numbers.
 ## Docs
 - Start: `DESIGN-NOTES.md` (firm design), `TODO.md`, `SHELL.md`, `DATA.md`, `STORE-DESIGN.md`, `EDGE.md`, `GUI.md`.
-- Users: `A5HELL-GUIDE.md`, `A5WEB.md`, `CREATE.md`, `EXPORT.md`, `CALIBRATION.md`, `PROFILES.md`, `RECOVER.md`, `REBUILD.md`. Platforms: `PORTABILITY.md`, `CUBIE.md`. History: `LESSONS.md`, `A5HELL-PLAN.md`. `NAMING.md` the name rules.
+- Users: `A5HELL-GUIDE.md`, `A5WEB.md`, `CREATE.md`, `EXPORT.md`, `CALIBRATION.md`, `PROFILES.md`, `RECOVER.md`, `REBUILD.md`. Platforms: `PORTABILITY.md`, `CUBIE.md`. History: `LESSONS.md`, `A5HELL-PLAN.md`. `NAMING.md` the name rules. `COMPING.md` comping takes into solos and remainder tracks: the method and its prototype in `tools/comping/`.
