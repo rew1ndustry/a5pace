@@ -1,6 +1,6 @@
 /* embed: the smallest host of the core, linked against libaspace.a only (no runner, no control port, no audio device).
    it is what a phone app's worker thread does: open a space, tick it with audio, drain, close. here the audio is a
-   generated tone with a loud burst, played for N seconds, and the round trip is declared (no sync tone to hunt).
+   faint noise with a loud burst of tone, played for N seconds, and the round trip is declared (no sync tone to hunt).
      embed DIR [SECONDS]      DIR is made if it is not a space yet. prints the status once a second.
    in a real host `in` comes from a ring the capture callback fills and `out` goes to a ring the playback callback empties. */
 #include <math.h>
@@ -30,13 +30,16 @@ int main( int argc, char **argv )
   if( ! c ) { fprintf( stderr, "embed: %s\n", err ); return 1; }
 
   static int32_t in[2 * ASP_TICK], out[2 * ASP_TICK];
+  unsigned noise = 99;                               /* a real input is never exact zeros, and the gate learns nothing from them */
   for( int tick = 0; tick < secs * 5; tick++ )
     {
     for( int i = 0; i < ASP_TICK; i++ )
       {
       long n = (long)tick * ASP_TICK + i;
       double v = tick >= 10 && tick < 15 ? 0.2 * sin( 2 * M_PI * 440 * n / 48000.0 ) : 0.0;   /* a second of tone, at 2 s */
-      in[2 * i] = in[2 * i + 1] = (int32_t)( v * 2147483647.0 );
+      noise = noise * 1664525u + 1013904223u;
+      int32_t hiss = (int32_t)( ( noise >> 8 ) & 0xffff ) - 32768;
+      in[2 * i] = in[2 * i + 1] = (int32_t)( v * 2147483647.0 ) + hiss;
       }
     asp_core_tick( c, in, out );                   /* a real host does this on its worker thread, paced by the audio */
     if( tick % 5 == 4 )

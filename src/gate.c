@@ -35,6 +35,7 @@ static int popcount( unsigned v ) { int n = 0; while( v ) { n += v & 1; v >>= 1;
 #define GATE_LITOF	4
 #define GATE_ADAPT	0.3		/* seconds, floor time constant */
 #define GATE_RISE	1.0		/* dB a second, floor creep when stuck */
+#define GATE_NIL	64		/* exact zeros in a row that are digital silence, not input */
 
 #define SWITCH_HZ	15		/* dc is what is below this */
 #define SWITCH_ON	-28.0		/* dBFS of dc that mutes */
@@ -65,6 +66,7 @@ typedef struct
   double evin, evtot;			/* power above the lowcut, and above 30 Hz, while the gate was held open (one take's worth) */
   double blk30, hopy, hop30;		/* power above 30 Hz: this ring block; above the lowcut and above 30 Hz over this hop */
   int    mute, calm, fade, deaf;	/* SWITCH: samples */
+  int    zeros, nil;			/* digital silence: zeros in a row; samples left in which nothing is learnt */
   } GateChan;
 
 typedef struct Gate
@@ -205,6 +207,8 @@ static int gateFrame( Gate *g, GateChan *c, const float *pw )
     /* SWITCH: muted or just unmuted, the window holds silence, which
        is neither sound nor the floor; keep last so it is fresh after */
     if( c->deaf ) { c->was[b] = 0; continue; }
+    /* digital silence while still learning: there is no floor in it */
+    if( c->nil && c->frames < GATE_INIT ) { c->was[b] = 0; continue; }
 
     if( c->frames < GATE_INIT )
       {
@@ -227,6 +231,8 @@ static int gateFrame( Gate *g, GateChan *c, const float *pw )
 
   if( c->deaf ) return( 0 );		/* SWITCH: learn nothing */
 
+  if( c->nil && c->frames < GATE_INIT ) return( 0 );
+
   if( c->frames < GATE_INIT )
     {
     if( ++c->frames == GATE_INIT )
@@ -243,15 +249,16 @@ static int gateFrame( Gate *g, GateChan *c, const float *pw )
   if( many >= 2 || ( again && ! g->strict ) ) { c->hang = GATE_HANG; hit = 1; c->why |= ( many >= 2 ? 4 : 0 ) | ( again && ! g->strict ? 8 : 0 ); }
 
   /* learn only while shut; while open the floor may only fall, and a
-     band stuck above it creeps up, so a lasting change of hum frees it */
-  for( b = 0; b < gateBands; ++b )
+     band stuck above it creeps up, so a lasting change of hum frees it.
+     digital silence teaches nothing, but an open gate still times out */
+  for( b = 0; b < gateBands && ! c->nil; ++b )
     {
     double d = dev[b];
     if( c->was[b] ) c->floor[b] += rise;
     else if( ! c->hang ) { c->floor[b] += a * d; c->var[b] += a * ( d * d - c->var[b] ); }
     else if( d < 0 ) c->floor[b] += a * d;
     }
-  if( ! c->hang ) c->click += a * ( c->sum / GATE_HOP - c->click );
+  if( ! c->hang && ! c->nil ) c->click += a * ( c->sum / GATE_HOP - c->click );
   if( c->hang ) --c->hang;
   return( hit );
   }
@@ -356,6 +363,14 @@ static int gateSample( Gate *g, GateChan *c, int32_t pcm, int64_t top, int n, in
   if( g->lowcut > 30 ) { y30 = x; for( i = 0; i < 4; ++i ) y30 = gateFilter( gateLoB[i], c->lo30[i], y30 ); }
 
   if( c->deaf ) --c->deaf;		/* SWITCH */
+
+  /* a card that hands over exact zeros (its loopback with nothing playing, a dropout) says nothing about the noise
+     floor: learnt from them, the floor is so low that ordinary hiss holds the gate open for good. nothing is learnt
+     until the window holds only real input again */
+  c->zeros = pcm ? 0 : c->zeros + ( c->zeros < GATE_NIL );
+  if( c->zeros >= GATE_NIL ) c->nil = GATE_WIN;
+  else if( c->nil ) --c->nil;
+
   if( c->frames >= GATE_INIT && ! c->deaf && h * h > click * c->click )   /* a click so loud it needs no ring */
     {
     int64_t at = top + n - GATE_PRE;
@@ -366,9 +381,12 @@ static int gateSample( Gate *g, GateChan *c, int32_t pcm, int64_t top, int n, in
   if( c->deaf ) c->blk = c->blkn = c->lit = 0;		/* SWITCH, silence is not the floor */
   else if( c->frames < GATE_INIT )
     {
-    c->click += h * h / ( GATE_HOP * GATE_INIT );
-    c->ybg += y * y / ( GATE_HOP * GATE_INIT );
-    c->heard += y * y; ++c->count;
+    if( ! c->nil )
+      {
+      c->click += h * h / ( GATE_HOP * GATE_INIT );
+      c->ybg += y * y / ( GATE_HOP * GATE_INIT );
+      c->heard += y * y; ++c->count;
+      }
     }
   else
     {

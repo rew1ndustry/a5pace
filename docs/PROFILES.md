@@ -17,7 +17,7 @@ that exists, or by hand) and the loop shell only picks one from a list.
 | `lowcut` | the instrument's lowest note, Hz: nothing below it opens the gate; a take mostly below it is a bump and is not kept (30 = as asp4) |
 | `minpeak` | dBFS (negative): a take that never reaches this level is not kept, and is taken out of the loop again (the quietest sound worth keeping; calibration finds it) |
 | `strict` | 1: one band alone, twice running, does not open the gate |
-| `mono` | 1: a take from one channel (or two identical ones) is stored as mono (default 1) |
+| `mono` | 1: a take from one channel (or two identical ones) is stored as mono (default 1). A channel counts as unused if the gate hardly ever heard it, or if its peak is 8 bits (48 dB) or more under the other's |
 | `sync_loudest`, `sync_start`, `sync_target` | the sync tone: least and first shift in bits below asp4's (one bit is about 6 dB), and the wanted input peak in bits below full scale |
 | `input` | `auto` (default), `left`, `right` or `stereo`. A fixed side records that channel only, as mono centred from the first tick (no later conversion) and the gate ignores the other channel; `stereo` never goes mono |
 | `automix` | `off`, `overlap N`, `swap`, `swap each` |
