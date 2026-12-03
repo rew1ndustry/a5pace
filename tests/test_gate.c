@@ -35,8 +35,63 @@ static int opens( double hz, double dbfs, double lowcut, int strict )
   return found;
   }
 
+/* fill a tick with noise at the given level; below -190 dBFS it is exact digital silence */
+static void fill( int32_t *b, double dbfs )
+  {
+  double nz = dbfs < -190 ? 0 : 2147483648.0 * pow( 10, dbfs / 20 );
+
+  for( int i = 0; i < 2 * ASP_TICK; i++ )
+    b[i] = (int32_t)( rnd() * nz );
+  }
+
+/* run ticks of one level through the gate; returns how many of them left either channel open */
+static int run( AspGate *g, double dbfs, int ticks )
+  {
+  int32_t b[2 * ASP_TICK];
+  int open = 0;
+
+  for( int t = 0; t < ticks; t++ )
+    {
+    fill( b, dbfs );
+    asp_gate_scan( g, b, ASP_TICK );
+    open += asp_gate_active( g, 0 ) || asp_gate_active( g, 1 );
+    }
+
+  return open;
+  }
+
+/* digital silence is not a noise floor: neither the first learning nor the later adapting may take it as one */
+static void digital_silence( void )
+  {
+  AspGate *g = asp_gate_new( NULL, NULL );
+
+  /* silence first: nothing is learnt until there is input, and the noise that follows is the floor */
+  CHECK( run( g, -200, 20 ) == 0 );
+  CHECK( ! asp_gate_learnt( g ) );
+  run( g, -89, 5 );
+  CHECK( asp_gate_learnt( g ) );
+  CHECK( run( g, -89, 50 ) == 0 );
+
+  /* silence after a good learn leaves the floor where it was */
+  CHECK( run( g, -200, 50 ) == 0 );
+  CHECK( run( g, -89, 50 ) <= 2 );
+
+  /* and sound still opens it */
+  CHECK( run( g, -40, 2 ) > 0 );
+  asp_gate_free( g );
+
+  /* an open gate still closes when the input turns to digital silence */
+  g = asp_gate_new( NULL, NULL );
+  run( g, -89, 10 );
+  CHECK( run( g, -40, 2 ) > 0 );
+  run( g, -200, 3 );
+  CHECK( run( g, -200, 10 ) == 0 );
+  asp_gate_free( g );
+  }
+
 int main( void )
   {
+  digital_silence();
   CHECK( opens( 440, -50, 30, 0 ) && opens( 440, -50, 190, 1 ) );          /* a note opens it, with or without the options */
   CHECK( opens( 80, -50, 30, 0 ) );                                         /* a bump at 80 Hz opens the old gate ... */
   CHECK( ! opens( 80, -50, 190, 0 ) && ! opens( 80, -50, 190, 1 ) );        /* ... and not one told the lowest note is 190 Hz */

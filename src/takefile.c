@@ -13,6 +13,7 @@
 #define VERSION   1
 #define CLIP      0x7FFFFF00u         /* a sample this loud is clipping */
 #define SYNC_EVERY (1 << 20)          /* bytes written before the kernel is asked to start writing them out */
+#define QUIET_SHIFT 8                 /* a channel whose peak is this many bits (48 dB) under the other's holds nothing */
 
 int asp_hdr_mono( const AspHdr *h, int detect )
   {
@@ -22,6 +23,11 @@ int asp_hdr_mono( const AspHdr *h, int detect )
   if( h->input == 3 || ! detect || h->damaged ) return -1;
   uint64_t a = h->active[0], b = h->active[1];
   if( h->ident ) return 0;
+
+  /* a safety net: whatever the gate counted, a side that only ever held hiss is not a second channel */
+  if( ( h->peak[0] >> QUIET_SHIFT ) > h->peak[1] ) return 0;
+  if( ( h->peak[1] >> QUIET_SHIFT ) > h->peak[0] ) return 1;
+
   if( a > 0 && b * 20 <= a ) return 0;
   if( b > 0 && a * 20 <= b ) return 1;
   return -1;

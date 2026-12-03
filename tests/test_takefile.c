@@ -92,17 +92,44 @@ int main( void )
 
   {                                                       /* both heard about equally: stereo; one 20 times as often: that one */
   AspTakeW *w;
+  int32_t *both = make( 2, frames, 0 );
+
+  /* two channels equally loud, so that only the activity counts decide */
+  for( long i = 0; i < frames; i++ )
+    both[2 * i + 1] = both[2 * i] / 2;
+
   snprintf( p, sizeof p, "%s/f.a5t", dir );
   w = asp_tw_open( p, ART, 2, 48000, 0 );
-  asp_tw_put( w, pcm, 100 );
+  asp_tw_put( w, both, 100 );
   for( int i = 0; i < 40; i++ ) asp_tw_active( w, 3 );
   CHECK( asp_tw_close( w, 0, &h ) == 0 && asp_hdr_mono( &h, 1 ) == -1 );
   snprintf( p, sizeof p, "%s/g.a5t", dir );
   w = asp_tw_open( p, ART, 2, 48000, 0 );
-  asp_tw_put( w, pcm, 100 );
+  asp_tw_put( w, both, 100 );
   for( int i = 0; i < 40; i++ ) asp_tw_active( w, 2 );
   asp_tw_active( w, 1 ); asp_tw_active( w, 1 );
   CHECK( asp_tw_close( w, 0, &h ) == 0 && asp_hdr_mono( &h, 1 ) == 1 );
+  free( both );
+  }
+
+  {                                                       /* both counted as heard, but one far quieter: the loud one */
+  AspHdr q = { 0 };
+  q.channels = 2;
+  q.active[0] = q.active[1] = 40;
+
+  q.peak[0] = 1573445078u;
+  q.peak[1] = 655726u;
+  CHECK( asp_hdr_mono( &q, 1 ) == 0 );
+  CHECK( asp_hdr_mono( &q, 0 ) == -1 );
+
+  q.peak[0] = 655726u;
+  q.peak[1] = 1573445078u;
+  CHECK( asp_hdr_mono( &q, 1 ) == 1 );
+
+  /* 42 dB apart is still stereo */
+  q.peak[0] = 128000000u;
+  q.peak[1] = 1000000u;
+  CHECK( asp_hdr_mono( &q, 1 ) == -1 );
   }
 
   {                                                       /* a take that never ended: unfinished, and decodes what was written */

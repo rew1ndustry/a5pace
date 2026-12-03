@@ -106,6 +106,12 @@ col_mid col_high` as ANSI foreground codes (37 grey, 91 red, 92 green, 93 yellow
 intensity instead of bright, grey dimmed. The terminal handling is all in `src/a5term.c`, the only file using termios.
 
 ## Mono
+
+A take is also mono when one channel's peak is 8 bits (48 dB) or more under the other's, whatever the gate heard. The
+gate learns nothing from digital silence (64 or more exact zeros in a row), so an input that delivers only zeros is not
+learnt, and never opens the gate, until real signal arrives. The first half second of that signal is what is learnt:
+a source that is exactly silent between notes (a digital or noise-gated feed) therefore has its first sound taken as
+the floor.
 The gate says which channels rang during a take. If one channel never did (or the two are identical) the take is
 stored as one channel and placed in the middle (a level shift of 1 on both outputs); with SWAP
 it goes hard left / right instead. While it is being recorded it is heard as stereo, and is replaced by the mono
