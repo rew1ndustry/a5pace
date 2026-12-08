@@ -431,7 +431,7 @@ int main( int argc, char **argv )
           if( xpid == 0 )                                             /* the real work is a5export, which runs at low priority */
             {
             dup2( pf[1], 1 ); dup2( pf[1], 2 ); close( pf[0] ); close( pf[1] ); close( ev ); close( cmd );
-            execlp( "a5export", "a5export", dir, what, (char *)NULL );
+            execlp( "a5export", "a5export", dir, what, "--quiet", (char *)NULL );
             printf( "could not run a5export\n" ); _exit( 127 );
             }
           close( pf[1] );
