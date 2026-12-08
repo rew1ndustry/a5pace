@@ -1,8 +1,9 @@
 # a5export: the audio out, as flac
 
 ```
-a5export DIR loop|mix|all [--to FOLDER] [--prefix NAME] [--fold] [--cleanup] [--dry]
+a5export DIR loop|mix|all [--to FOLDER] [--prefix NAME] [--fold] [--cleanup] [--dry] [--quiet]
 ```
+
 Works whether or not the space is running. It only reads the session (never writes to it) and runs at the lowest cpu
 and disk priority, so a running loop is not held up.
 
@@ -38,3 +39,13 @@ that is still on its way (automix, the mixing screen) is either wholly in or who
 shows the mix as already decided, which can be a few seconds ahead of what the speakers play.
 
 `--dry` lists the files it would make.
+
+**Report.** A line is printed for every file, then the summary. Each line starts with one of these words:
+
+- `written`: the file was made or remade.
+- `unchanged`: it was already up to date.
+- `skipped`: no file for this take, with the reason (`mix` and `loop` leave out takes that are not in the loop).
+- `trashed`: `--cleanup` moved it to the trash.
+- `failed`: it could not be made, with the reason.
+
+`--quiet` turns the lines off, leaving the summary. `failed` lines go to stderr and are printed even with `--quiet`.

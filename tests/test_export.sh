@@ -33,6 +33,20 @@ $B/a5export $t/e1 all --fold --to $t/pf > /dev/null
 chk "fold: a take over the loop edge is clips of the loop length, one that fits has no _nth" "[ -f $t/pf/e1_00001_00005_000.flac ] && [ -f $t/pf/e1_00001_00005_001.flac ] && [ -f $t/pf/e1_90001_00000.flac ] && [ \$(soxi -D $t/pf/e1_00001_00005_000.flac) = \$(soxi -D $t/pf/e1_00001_00005_001.flac) ] && [ \$(soxi -D $t/pf/e1_00001_00005_000.flac) = \$(soxi -D $t/pf/e1_90001_00000.flac) ]"
 chk "a mono take is exported mono, a stereo one stereo" "[ \$(soxi -c $t/e1/export/e1_90001_00000.flac) = 1 ] && [ \$(soxi -c $t/e1/export/e1_00001_00005.flac) = 2 ]"
 chk "no mode, no export: usage" "! $B/a5export $t/e1 > /dev/null 2>&1 && [ \$($B/a5export $t/e1 2>&1 | grep -c usage) = 1 ]"
+# --- the report: a line for every file, --quiet turns it off
+$B/a5export $t/e1 all --to $t/rp > $t/r1
+chk "report: a written line for each file" "[ \$(grep -c '^written ' $t/r1) = \$(ls $t/rp/*.flac | wc -l) ]"
+$B/a5export $t/e1 all --to $t/rp > $t/r2
+chk "report: unchanged lines the second time" "grep -q '^unchanged  e1_00001_00005.flac' $t/r2"
+$B/a5export $t/e1 all --to $t/rq --quiet > $t/r3
+chk "--quiet leaves only the summary" "[ \$(wc -l < $t/r3) = 1 ]"
+$B/a5control $t/e1 MIX 1 5 MUTE NOW > /dev/null; $B/a5control $t/e1 STEP 120 > /dev/null
+$B/a5export $t/e1 mix --to $t/rm > $t/r4
+chk "report: a muted take is skipped, with the reason" "grep -q '^skipped    e1_00001_00005.flac: not in the loop' $t/r4"
+$B/a5control $t/e1 MIX 1 5 PLAY NOW > /dev/null; $B/a5control $t/e1 STEP 120 > /dev/null
+mkdir -p $t/rf/e1_00001_00005.flac.part
+$B/a5export $t/e1 all --to $t/rf --quiet > /dev/null 2> $t/r5 || true
+chk "report: a failure gives its reason, even with --quiet" "grep -q '^failed     e1_00001_00005.flac: cannot create it' $t/r5"
 # --- while it runs
 $B/a5export $t/e1 all > $t/o1; $B/a5export $t/e1 loop > $t/o2
 chk "running: a file for each iteration and the click" "[ -f $t/e1/export/e1_00001_00005.flac ] && [ -f $t/e1/export/e1_90001_00000.flac ]"
