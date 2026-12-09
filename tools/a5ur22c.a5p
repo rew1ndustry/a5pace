@@ -54,6 +54,27 @@ REVERB_NAMES = ['reverb-type', 'reverb-time', 'reverb-diffusion', 'reverb-predel
                 'reverb-lo-freq', 'reverb-return', 'reverb-mute']
 DEVICE_WIDE = OUTPUT_NAMES + REVERB_NAMES
 
+# Numbers with no name, with the ranges found by tools/ur22c-probe.
+def load_unknown():
+    here = os.path.dirname(os.path.realpath(__file__))
+    for path in (os.path.expanduser('~/.local/etc/a5ur22c/unknown.json'),
+                 os.path.join(here, '..', 'share', 'ur22c-unknown.json')):
+        if os.path.exists(path):
+            with open(path) as f:
+                return json.load(f)
+    return {}
+
+
+UNKNOWN_NAMES = []
+for number in sorted(load_unknown().items(), key=lambda item: int(item[0])):
+    key, found = number
+    if int(key) in {p[0] for p in PARAMS.values()}:
+        continue
+    name = f'#{key}'
+    PARAMS[name] = (int(key), found['low'], found['high'], f"unknown; first read as {found['value']}")
+    UNKNOWN_NAMES.append(name)
+PER_CHANNEL = set(PER_INPUT) | set(UNKNOWN_NAMES)
+
 # The whole guitar amp area, named or not; global presets keep them as they are.
 AMP_NUMBERS = range(101, 176)
 
@@ -117,7 +138,7 @@ def describe(name, value):
 
 # Where a named setting lives: inputs are 0 and 1, card-wide settings are always 0.
 def channel_of(name, ch):
-    return ch if name in PER_INPUT else 0
+    return ch if name in PER_CHANNEL else 0
 
 
 # The presets file, read and written as a whole.
@@ -304,7 +325,7 @@ class Control:
         self.app = app
         self.name = name
         self.param, self.low, self.high, notes = PARAMS[name]
-        label = ttk.Label(parent, text=name)
+        label = ttk.Label(parent, text=name if name[0] != '#' else f'{name}   {self.low}..{self.high}')
         label.grid(row=row, column=0, sticky='w', padx=(0, 8), pady=1)
         Tooltip(label, f'#{self.param}  {self.low}..{self.high}  {notes}')
         self.var = tk.IntVar(value=self.low)
@@ -348,7 +369,7 @@ class Control:
 
     # Display a value, or grey the control out if the card did not answer.
     def show(self, value):
-        state = 'disabled' if value is None else 'normal'
+        state = 'disabled' if value is None or self.low == self.high else 'normal'
         for widget in self.widgets:
             widget.configure(state=state)
         if value is None:
@@ -418,6 +439,7 @@ class App:
         self.presets = Presets()
         self.values = {}
         self.pending = {}
+        self.unknown_on = False
         self.controls = []
         self.input = tk.IntVar(value=0)
         self.status = tk.StringVar()
@@ -471,6 +493,7 @@ class App:
         self.group(reverb, 'REV-X (shared by both inputs)', REVERB_NAMES, 0, 0, 'reverb')
 
         self.build_number_tab(tabs)
+        self.build_unknown_tab(tabs)
         ttk.Label(self.root, textvariable=self.status, relief='sunken', anchor='w', padding=3).pack(fill='x')
 
     # Show the knobs that belong to this input's insert effect.
@@ -534,6 +557,34 @@ class App:
         ttk.Label(frame, text='Uses the input chosen at the top.  Unnamed numbers are unknown territory.').grid(
             row=3, column=0, columnspan=2, sticky='w')
 
+    # Every number with no name, one slider each, in a list that scrolls.
+    def build_unknown_tab(self, tabs):
+        outer = ttk.Frame(tabs, padding=6)
+        tabs.add(outer, text='Unknown')
+        self.tabs = tabs
+        self.unknown_on = False
+        tabs.bind('<<NotebookTabChanged>>', self.tab_changed)
+        ttk.Label(outer, text='Numbers with no name: the id and the range the card accepts. Use the scroll bar.'
+                  ).pack(anchor='w')
+        holder = ttk.Frame(outer)
+        holder.pack(fill='both', expand=True)
+        canvas = tk.Canvas(holder, height=470, highlightthickness=0)
+        bar = ttk.Scrollbar(holder, orient='vertical', command=canvas.yview)
+        canvas.configure(yscrollcommand=bar.set)
+        bar.pack(side='right', fill='y')
+        canvas.pack(side='left', fill='both', expand=True)
+        inner = ttk.Frame(canvas)
+        canvas.create_window((0, 0), window=inner, anchor='nw')
+        inner.bind('<Configure>', lambda _: canvas.configure(scrollregion=canvas.bbox('all')))
+        for line, name in enumerate(UNKNOWN_NAMES):
+            self.controls.append(Control(self, inner, line, name))
+
+    # The unnamed numbers are only read once their tab has been opened.
+    def tab_changed(self, _event):
+        if self.tabs.tab(self.tabs.select(), 'text') == 'Unknown' and not self.unknown_on:
+            self.unknown_on = True
+            self.refresh()
+
     def say(self, text):
         self.status.set(text)
 
@@ -549,8 +600,9 @@ class App:
 
         def job(card):
             found = {}
-            for name in PER_INPUT + DEVICE_WIDE:
-                for ch in (0, 1) if name in PER_INPUT else (0,):
+            names = PER_INPUT + DEVICE_WIDE + (UNKNOWN_NAMES if self.unknown_on else [])
+            for name in names:
+                for ch in (0, 1) if name in PER_CHANNEL else (0,):
                     found[(name, ch)] = card.get(PARAMS[name][0], ch)
             return found
 
