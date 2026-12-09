@@ -1,0 +1,614 @@
+#!/usr/bin/env python3
+"""a5ur22c: a window for every setting of the ur22c command, with named presets.
+
+Presets are kept in ~/.local/etc/a5ur22c/presets.json (A5UR22C_PRESETS to change).
+A5UR22C_FAKE=1 runs against a pretend card, for trying it out and for tests.
+"""
+import importlib.machinery
+import importlib.util
+import json
+import os
+import queue
+import sys
+import threading
+import time
+import tkinter as tk
+from tkinter import messagebox, ttk
+
+
+# Load the ur22c command that sits beside this file; it owns the protocol and the parameter map.
+def load_ur22c():
+    here = os.path.dirname(os.path.realpath(__file__))
+    loader = importlib.machinery.SourceFileLoader('ur22c', os.path.join(here, 'ur22c'))
+    spec = importlib.util.spec_from_loader('ur22c', loader)
+    module = importlib.util.module_from_spec(spec)
+    sys.dont_write_bytecode = True
+    loader.exec_module(module)
+    return module
+
+
+ur = load_ur22c()
+PARAMS = ur.PARAMS
+
+PRESET_FILE = os.environ.get('A5UR22C_PRESETS') or os.path.expanduser('~/.local/etc/a5ur22c/presets.json')
+
+# Parameters that exist once for each input.
+INPUT_NAMES = ['input-volume', 'input-pan', 'input-mute', 'input-solo', 'phase', 'hpf', 'hpf-freq',
+               'reverb-send', 'input-stereo']
+FX_NAMES = ['fx-type', 'fx-enable', 'fx-rec']
+COMP_NAMES = ['comp-bypass', 'comp-drive', 'comp-attack', 'comp-release', 'comp-ratio', 'comp-knee',
+              'sidechain-freq', 'sidechain-gain', 'sidechain-q']
+EQ_NAMES = ['eq-bypass', 'eq-hi-freq', 'eq-hi-gain', 'eq-mid-freq', 'eq-mid-gain', 'eq-mid-q',
+            'eq-lo-freq', 'eq-lo-gain']
+STRIP_NAMES = ['morph', 'strip-output']
+PER_INPUT = INPUT_NAMES + FX_NAMES + COMP_NAMES + EQ_NAMES + STRIP_NAMES
+
+# Parameters that exist once for the whole card.
+OUTPUT_NAMES = ['daw-volume', 'daw-pan', 'daw-mute', 'daw-solo', 'main-volume', 'main-pan', 'main-mute',
+                'loopback']
+REVERB_NAMES = ['reverb-type', 'reverb-time', 'reverb-diffusion', 'reverb-predelay', 'reverb-hpf',
+                'reverb-lpf', 'reverb-size', 'reverb-hi-ratio', 'reverb-lo-ratio', 'reverb-decay',
+                'reverb-lo-freq', 'reverb-return', 'reverb-mute']
+DEVICE_WIDE = OUTPUT_NAMES + REVERB_NAMES
+
+# Unnamed numbers that look like the guitar amp settings; global presets keep them as they are.
+AMP_NUMBERS = range(101, 176)
+
+# The kinds of effect preset: key, title, and the settings each one holds.
+EFFECTS = {
+    'compressor': ('Compressor', COMP_NAMES),
+    'eq': ('EQ', EQ_NAMES),
+    'strip': ('Whole channel strip', COMP_NAMES + EQ_NAMES + STRIP_NAMES),
+    'reverb': ('Reverb', REVERB_NAMES),
+}
+
+# Settings shown as buttons instead of a slider: the words for each value.
+CHOICES = {
+    'loopback': {0: 'off', 1: 'on'},
+    'input-stereo': {0: 'mono', 1: 'linked'},
+    'phase': {0: 'normal', 1: 'inverted'},
+    'hpf': {0: 'off', 1: 'on'},
+    'hpf-freq': {0: '40', 1: '60', 2: '80', 3: '100', 4: '120 Hz'},
+    'input-solo': {0: 'off', 1: 'solo'},
+    'input-mute': {0: 'MUTED', 1: 'open'},
+    'daw-solo': {0: 'off', 1: 'solo'},
+    'daw-mute': {0: 'MUTED', 1: 'open'},
+    'main-mute': {0: 'MUTED', 1: 'open'},
+    'reverb-mute': {0: 'MUTED', 1: 'open'},
+    'fx-rec': {0: 'monitor only', 1: 'recorded'},
+    'fx-enable': {0: 'off', 1: 'on'},
+    'fx-type': {0: 'none', 1: 'Ch.Strip', 2: 'Clean', 3: 'Crunch', 4: 'Lead', 5: 'Drive'},
+    'reverb-type': {0: 'Hall', 1: 'Room', 2: 'Plate', 3: 'Delay (UR44C)'},
+    'comp-bypass': {0: 'in', 1: 'bypassed'},
+    'comp-knee': {0: 'soft', 1: 'medium', 2: 'hard'},
+    'eq-bypass': {0: 'in', 1: 'bypassed'},
+}
+
+
+# The readable form of a value, only where the conversion is known exactly.
+def describe(name, value):
+    notes = PARAMS[name][3]
+    if notes == ur.DB18:
+        return f'{(value - 180) / 10:+.1f} dB'
+    if name in ('comp-drive', 'morph'):
+        return f'{value / 20:.2f}'
+    if name.endswith('-pan'):
+        if value == 0:
+            return 'centre'
+        return f'L{-value}' if value < 0 else f'R{value}'
+    if notes == ur.VOL:
+        marks = {0: '-inf', 1: '-74 dB', 103: '0 dB', 127: '+6 dB'}
+        return marks.get(value, str(value))
+    return str(value)
+
+
+# Where a named setting lives: inputs are 0 and 1, card-wide settings are always 0.
+def channel_of(name, ch):
+    return ch if name in PER_INPUT else 0
+
+
+# The presets file, read and written as a whole.
+class Presets:
+    def __init__(self, path=PRESET_FILE):
+        self.path = path
+        self.data = {}
+        if os.path.exists(path):
+            with open(path) as f:
+                self.data = json.load(f)
+
+    # Names of one kind of preset, in alphabetical order.
+    def names(self, kind):
+        return sorted(self.data.get(kind, {}), key=str.lower)
+
+    def get(self, kind, name):
+        return self.data.get(kind, {}).get(name)
+
+    def put(self, kind, name, content):
+        self.data.setdefault(kind, {})[name] = content
+        self._write()
+
+    def delete(self, kind, name):
+        self.data.get(kind, {}).pop(name, None)
+        self._write()
+
+    # Write beside the file and rename over it, so a crash cannot leave half a file.
+    def _write(self):
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        with open(self.path + '.new', 'w') as f:
+            json.dump(self.data, f, indent=1, sort_keys=True)
+        os.replace(self.path + '.new', self.path)
+
+
+# A pretend card for trying the window and for tests.
+class FakeCard:
+    store = {}
+
+    def get(self, param, ch=0):
+        if (param, ch) not in self.store:
+            low = 0
+            for number, lowest, _, _ in PARAMS.values():
+                if number == param:
+                    low = max(lowest, 0)
+            self.store[(param, ch)] = low
+        return self.store[(param, ch)]
+
+    def set(self, param, value, ch=0):
+        self.store[(param, ch)] = value
+        return value
+
+    def close(self):
+        pass
+
+
+# Open the real card, or the pretend one.
+def open_card():
+    if os.environ.get('A5UR22C_FAKE'):
+        return FakeCard()
+    return ur.UR22C()
+
+
+# Read every setting a global preset holds.
+def read_global(card):
+    content = {'device': {}, 'inputs': [{}, {}], 'amp': [{}, {}]}
+    for name in DEVICE_WIDE:
+        content['device'][name] = card.get(PARAMS[name][0], 0)
+    for ch in (0, 1):
+        for name in PER_INPUT:
+            content['inputs'][ch][name] = card.get(PARAMS[name][0], ch)
+        for number in AMP_NUMBERS:
+            content['amp'][ch][str(number)] = card.get(number, ch)
+    return content
+
+
+# Read the settings of one effect from one input.
+def read_effect(card, kind, ch):
+    names = EFFECTS[kind][1]
+    return {name: card.get(PARAMS[name][0], channel_of(name, ch)) for name in names}
+
+
+# Turn a global preset into a list of (parameter number, input, value, label).
+def global_writes(content):
+    writes = []
+    for ch in (0, 1):
+        for number, value in content['amp'][ch].items():
+            writes.append((int(number), ch, value, f'#{number} input {ch + 1}'))
+        for name, value in content['inputs'][ch].items():
+            writes.append((PARAMS[name][0], ch, value, f'{name} input {ch + 1}'))
+    for name, value in content['device'].items():
+        writes.append((PARAMS[name][0], 0, value, name))
+    return writes
+
+
+# The same for an effect preset, aimed at one input.
+def effect_writes(content, ch):
+    return [(PARAMS[name][0], channel_of(name, ch), value, name) for name, value in content.items()]
+
+
+# Send only what differs from the card, and return the labels the card refused.
+def apply_writes(card, writes):
+    refused = []
+    for param, ch, value, label in writes:
+        if value is None:
+            continue
+        if card.get(param, ch) == value:
+            continue
+        if card.set(param, value, ch) != value:
+            refused.append(label)
+    return refused
+
+
+# The one thread that talks to the card.  The port is open only while there is work,
+# so that a5card and the ur22c command can use it while the window is up.
+class Worker(threading.Thread):
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.jobs = queue.Queue()
+        self.done = queue.Queue()
+        self.card = None
+
+    # Queue job(card); then(result) is later run on the window's thread.
+    def submit(self, job, then=None):
+        self.jobs.put((job, then))
+
+    def run(self):
+        while True:
+            try:
+                job, then = self.jobs.get(timeout=0.3)
+            except queue.Empty:
+                self._close()
+                continue
+            try:
+                self._open()
+                self.done.put((then, job(self.card), None))
+            except (Exception, SystemExit) as error:
+                self._close()
+                self.done.put((None, None, str(error)))
+
+    # Another program may hold the port for a moment, so try a few times.
+    def _open(self):
+        for attempt in range(10):
+            if self.card:
+                return
+            try:
+                self.card = open_card()
+            except SystemExit:
+                if attempt == 9:
+                    raise
+                time.sleep(0.2)
+
+    def _close(self):
+        if self.card:
+            self.card.close()
+            self.card = None
+
+
+# A small hint that appears while the mouse rests on a widget.
+class Tooltip:
+    def __init__(self, widget, text):
+        self.widget = widget
+        self.text = text
+        self.window = None
+        widget.bind('<Enter>', self.show)
+        widget.bind('<Leave>', self.hide)
+
+    def show(self, _event):
+        self.window = tk.Toplevel(self.widget)
+        self.window.wm_overrideredirect(True)
+        x = self.widget.winfo_rootx() + 10
+        y = self.widget.winfo_rooty() + self.widget.winfo_height() + 2
+        self.window.wm_geometry(f'+{x}+{y}')
+        tk.Label(self.window, text=self.text, background='#ffffe0', relief='solid', borderwidth=1).pack()
+
+    def hide(self, _event):
+        if self.window:
+            self.window.destroy()
+            self.window = None
+
+
+# One setting: its label and either a slider or a row of buttons.
+class Control:
+    def __init__(self, app, parent, row, name):
+        self.app = app
+        self.name = name
+        self.param, self.low, self.high, notes = PARAMS[name]
+        label = ttk.Label(parent, text=name)
+        label.grid(row=row, column=0, sticky='w', padx=(0, 8), pady=1)
+        Tooltip(label, f'#{self.param}  {self.low}..{self.high}  {notes}')
+        self.var = tk.IntVar(value=self.low)
+        self.widgets = []
+
+        if name in CHOICES:
+            box = ttk.Frame(parent)
+            box.grid(row=row, column=1, columnspan=2, sticky='w')
+            for value, word in CHOICES[name].items():
+                button = ttk.Radiobutton(box, text=word, value=value, variable=self.var, command=self.changed)
+                button.pack(side='left', padx=(0, 6))
+                self.widgets.append(button)
+            self.text = None
+        else:
+            scale = tk.Scale(parent, from_=self.low, to=self.high, orient='horizontal', showvalue=False,
+                             length=230, variable=self.var, command=lambda _: self.changed())
+            scale.grid(row=row, column=1, sticky='we')
+            scale.bind('<Button-1>', lambda _: scale.focus_set(), add='+')
+            scale.bind('<Button-4>', lambda _: self.nudge(1))
+            scale.bind('<Button-5>', lambda _: self.nudge(-1))
+            self.widgets.append(scale)
+            self.text = ttk.Label(parent, width=9, anchor='e')
+            self.text.grid(row=row, column=2, sticky='e', padx=(6, 0))
+
+    # Mouse wheel: one step.
+    def nudge(self, step):
+        self.var.set(min(self.high, max(self.low, self.var.get() + step)))
+        self.changed()
+
+    # The user moved it.  Echoes of values we set ourselves are ignored.
+    def changed(self):
+        ch = channel_of(self.name, self.app.input.get())
+        value = self.var.get()
+        known = self.app.values.get((self.name, ch))
+        if known is None:
+            return
+        if value == min(self.high, max(self.low, known)):
+            return
+        self.app.send(self.name, ch, value)
+        self.show(value)
+
+    # Display a value, or grey the control out if the card did not answer.
+    def show(self, value):
+        state = 'disabled' if value is None else 'normal'
+        for widget in self.widgets:
+            widget.configure(state=state)
+        if value is None:
+            if self.text:
+                self.text.configure(text='--')
+            return
+        self.var.set(value)
+        if self.text:
+            self.text.configure(text=describe(self.name, value))
+
+
+# The row for naming, saving, loading and deleting one kind of preset.
+class PresetBar(ttk.Frame):
+    def __init__(self, app, parent, kind):
+        super().__init__(parent)
+        self.app = app
+        self.kind = kind
+        ttk.Label(self, text='Preset').pack(side='left')
+        self.box = ttk.Combobox(self, width=18)
+        self.box.pack(side='left', padx=4)
+        self.box.bind('<<ComboboxSelected>>', lambda _: self.box.selection_clear())
+        ttk.Button(self, text='Load', command=self.load, width=6).pack(side='left')
+        ttk.Button(self, text='Save', command=self.save, width=6).pack(side='left')
+        ttk.Button(self, text='Delete', command=self.delete, width=6).pack(side='left')
+        self.refill()
+
+    def refill(self):
+        self.box.configure(values=self.app.presets.names(self.kind))
+
+    # The typed name, or None with a message if it is empty.
+    def name(self):
+        name = self.box.get().strip()
+        if not name:
+            self.app.say('type or choose a preset name first')
+            return None
+        return name
+
+    def load(self):
+        name = self.name()
+        if name:
+            self.app.load_preset(self.kind, name)
+
+    def save(self):
+        name = self.name()
+        if not name:
+            return
+        if self.app.presets.get(self.kind, name) is not None:
+            if not messagebox.askyesno('a5ur22c', f'Replace the preset "{name}"?'):
+                return
+        self.app.save_preset(self.kind, name, self.refill)
+
+    def delete(self):
+        name = self.name()
+        if not name or self.app.presets.get(self.kind, name) is None:
+            return
+        if messagebox.askyesno('a5ur22c', f'Delete the preset "{name}"?'):
+            self.app.presets.delete(self.kind, name)
+            self.box.set('')
+            self.refill()
+            self.app.say(f'deleted "{name}"')
+
+
+# The window.
+class App:
+    def __init__(self, root):
+        self.root = root
+        self.presets = Presets()
+        self.values = {}
+        self.pending = {}
+        self.controls = []
+        self.input = tk.IntVar(value=0)
+        self.status = tk.StringVar()
+        root.title('a5ur22c - Steinberg UR22C')
+        self.build()
+        self.worker = Worker()
+        self.worker.start()
+        self.poll()
+        self.refresh()
+
+    def build(self):
+        top = ttk.Frame(self.root, padding=6)
+        top.pack(fill='x')
+        ttk.Label(top, text='Input being edited:').pack(side='left')
+        for ch in (0, 1):
+            ttk.Radiobutton(top, text=f'Input {ch + 1}', value=ch, variable=self.input,
+                            command=self.redraw).pack(side='left', padx=6)
+        ttk.Button(top, text='Re-read card', command=self.refresh).pack(side='right')
+
+        # Global presets stay in view whichever tab is open.
+        whole = ttk.LabelFrame(self.root, text='Global preset: every setting, both inputs', padding=6)
+        whole.pack(fill='x', padx=6)
+        PresetBar(self, whole, 'global').pack(anchor='w')
+
+        tabs = ttk.Notebook(self.root)
+        tabs.pack(fill='both', expand=True, padx=6, pady=6)
+
+        mixer = ttk.Frame(tabs, padding=6)
+        tabs.add(mixer, text='Mixer')
+        self.group(mixer, 'This input', INPUT_NAMES, 0, 0)
+        self.group(mixer, 'DAW, main out and loopback', OUTPUT_NAMES, 0, 1)
+
+        strip = ttk.Frame(tabs, padding=6)
+        tabs.add(strip, text='Insert FX / channel strip')
+        self.group(strip, 'Insert FX (this input)', FX_NAMES + STRIP_NAMES, 0, 0, 'strip')
+        self.group(strip, 'Compressor and sidechain', COMP_NAMES, 1, 0, 'compressor')
+        self.group(strip, 'EQ', EQ_NAMES, 1, 1, 'eq')
+
+        reverb = ttk.Frame(tabs, padding=6)
+        tabs.add(reverb, text='Reverb')
+        self.group(reverb, 'REV-X (shared by both inputs)', REVERB_NAMES, 0, 0, 'reverb')
+
+        self.build_number_tab(tabs)
+        ttk.Label(self.root, textvariable=self.status, relief='sunken', anchor='w', padding=3).pack(fill='x')
+
+    # A framed set of controls, with its preset bar underneath when it is an effect.
+    def group(self, parent, title, names, row, column, kind=None):
+        frame = ttk.LabelFrame(parent, text=title, padding=6)
+        frame.grid(row=row, column=column, sticky='nsew', padx=3, pady=3)
+        for line, name in enumerate(names):
+            self.controls.append(Control(self, frame, line, name))
+        if kind:
+            holder = ttk.Frame(frame)
+            holder.grid(row=len(names), column=0, columnspan=3, sticky='w', pady=(6, 0))
+            ttk.Label(holder, text=EFFECTS[kind][0] + ':').pack(anchor='w')
+            PresetBar(self, holder, kind).pack(anchor='w')
+
+    # Read or set any parameter by number, as "ur22c get/set NUM" does.
+    def build_number_tab(self, tabs):
+        frame = ttk.Frame(tabs, padding=10)
+        tabs.add(frame, text='By number')
+        number = tk.StringVar(value='0')
+        value = tk.StringVar()
+        ttk.Label(frame, text='Parameter (0-195)').grid(row=0, column=0, sticky='w')
+        ttk.Entry(frame, textvariable=number, width=8).grid(row=0, column=1, padx=6, pady=2)
+        ttk.Label(frame, text='Value').grid(row=1, column=0, sticky='w')
+        ttk.Entry(frame, textvariable=value, width=8).grid(row=1, column=1, padx=6, pady=2)
+
+        def read():
+            try:
+                param = int(number.get())
+            except ValueError:
+                self.say('the parameter must be a number')
+                return
+            ch = self.input.get()
+            self.worker.submit(lambda card: card.get(param, ch), lambda got: value.set(str(got)))
+
+        def write():
+            try:
+                param = int(number.get())
+                new = int(value.get())
+            except ValueError:
+                self.say('parameter and value must be numbers')
+                return
+            ch = self.input.get()
+
+            def then(got):
+                self.say(f'#{param} input {ch + 1} now reads {got}')
+                self.refresh()
+
+            self.worker.submit(lambda card: card.set(param, new, ch), then)
+
+        ttk.Button(frame, text='Get', command=read).grid(row=2, column=0, pady=6)
+        ttk.Button(frame, text='Set', command=write).grid(row=2, column=1, pady=6)
+        ttk.Label(frame, text='Uses the input chosen at the top.  Unnamed numbers are unknown territory.').grid(
+            row=3, column=0, columnspan=2, sticky='w')
+
+    def say(self, text):
+        self.status.set(text)
+
+    # Show the cached values for the chosen input.
+    def redraw(self):
+        for control in self.controls:
+            control.show(self.values.get((control.name, channel_of(control.name, self.input.get()))))
+
+    # Read every named setting from the card.
+    def refresh(self):
+        self.say('reading the card...')
+
+        def job(card):
+            found = {}
+            for name in PER_INPUT + DEVICE_WIDE:
+                for ch in (0, 1) if name in PER_INPUT else (0,):
+                    found[(name, ch)] = card.get(PARAMS[name][0], ch)
+            return found
+
+        def then(found):
+            self.values = found
+            self.redraw()
+            if all(v is None for v in found.values()):
+                self.say('the card did not answer')
+            else:
+                self.say('ready')
+
+        self.worker.submit(job, then)
+
+    # Send one changed setting.  While a slider is dragged only the newest value is sent.
+    def send(self, name, ch, value):
+        key = (name, ch)
+        self.values[key] = value
+        queued = key in self.pending
+        self.pending[key] = value
+        if queued:
+            return
+
+        def job(card):
+            new = self.pending.pop(key)
+            return new, card.set(PARAMS[name][0], new, ch)
+
+        def then(result):
+            new, got = result
+            if key in self.pending or self.values.get(key) != new:
+                return
+            if got == new:
+                self.say(f'{name} = {describe(name, got)}')
+                return
+            self.say(f'the card did not accept {name} = {new}; it reads {got}')
+            self.values[key] = got
+            self.redraw()
+
+        self.worker.submit(job, then)
+
+    # Save what the card holds now, not what the window last showed.
+    def save_preset(self, kind, name, after):
+        ch = self.input.get()
+        self.say(f'saving "{name}"...')
+
+        def job(card):
+            if kind == 'global':
+                return read_global(card)
+            return read_effect(card, kind, ch)
+
+        def then(content):
+            self.presets.put(kind, name, content)
+            after()
+            self.say(f'saved "{name}"')
+
+        self.worker.submit(job, then)
+
+    def load_preset(self, kind, name):
+        content = self.presets.get(kind, name)
+        if content is None:
+            self.say(f'no preset called "{name}"')
+            return
+        if kind == 'global':
+            writes = global_writes(content)
+        else:
+            writes = effect_writes(content, self.input.get())
+        self.say(f'loading "{name}"...')
+
+        def then(refused):
+            self.refresh()
+            if refused:
+                messagebox.showwarning('a5ur22c', 'The card did not accept:\n' + '\n'.join(refused[:20]))
+
+        self.worker.submit(lambda card: apply_writes(card, writes), then)
+
+    # Collect finished work from the card thread.
+    def poll(self):
+        while not self.worker.done.empty():
+            then, result, error = self.worker.done.get()
+            if error:
+                self.pending.clear()
+                self.say(f'card error: {error}')
+            elif then:
+                then(result)
+        self.root.after(30, self.poll)
+
+
+def main():
+    root = tk.Tk(className='a5ur22c')
+    App(root)
+    root.mainloop()
+
+
+if __name__ == '__main__':
+    main()

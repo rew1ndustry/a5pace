@@ -236,6 +236,7 @@ test: all bin/test_chip bin/test_keeper bin/test_codec bin/test_takefile bin/tes
 	bin/test_gate
 	bin/test_mix
 	tests/test_runner.sh
+	tests/test_ur22c.py
 	tests/test_web.sh
 	tests/test_sdl.sh
 	tests/test_embed.sh
@@ -262,10 +263,13 @@ install: bin/a5web bin/a5pace bin/a5control bin/a5hell bin/a5tune bin/a5create b
 	install -m 755 tools/a5card tools/a5doctor tools/a5play tools/a5cal tools/a5start $(PREFIX)/bin/
 	install -m 755 bin/a5tune bin/a5create bin/a5click bin/a5export bin/a5import bin/a5recover bin/a5rebuild bin/a5peaks $(PREFIX)/bin/
 	install -m 755 bin/aspflac $(PREFIX)/bin/a5flac
+	install -m 755 tools/ur22c tools/a5ur22c.a5p $(PREFIX)/bin/
+	@mkdir -p $(PREFIX)/share/applications
+	sed 's|@BIN@|$(PREFIX)/bin|' share/a5ur22c.desktop > $(PREFIX)/share/applications/a5ur22c.desktop
 	@mkdir -p $(PREFIX)/etc
 	@[ -f $(PREFIX)/etc/a5hell.cfg ] || install -m 644 share/a5hell.cfg $(PREFIX)/etc/a5hell.cfg
 	bin/a5pace profiles install
-	@echo "installed a5pace a5control a5hell a5card a5doctor a5play a5cal a5start a5tune a5create a5click a5export a5import a5recover a5rebuild a5peaks a5flac in $(PREFIX)/bin"
+	@echo "installed a5pace a5control a5hell a5card a5doctor a5play a5cal a5start a5tune a5create a5click a5export a5import a5recover a5rebuild a5peaks a5flac ur22c a5ur22c.a5p in $(PREFIX)/bin"
 clean:
 	rm -rf bin build/*.o src/schema_sql.h
 .PHONY: all test clean gate-diff install
