@@ -86,6 +86,7 @@ CHOICES = {
     'comp-bypass': {0: 'in', 1: 'bypassed'},
     'comp-knee': {0: 'soft', 1: 'medium', 2: 'hard'},
     'eq-bypass': {0: 'in', 1: 'bypassed'},
+    'clean-modulation': {0: 'Chorus', 1: 'off', 2: 'Vibrato'},
     'crunch-type': {0: 'Normal', 1: 'Bright'},
     'lead-type': {0: 'High', 1: 'Low'},
     'drive-type': {0: 'Raw1', 1: 'Raw2', 2: 'Vin1', 3: 'Vin2', 4: 'Mod1', 5: 'Mod2'},
