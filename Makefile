@@ -264,6 +264,8 @@ install: bin/a5web bin/a5pace bin/a5control bin/a5hell bin/a5tune bin/a5create b
 	install -m 755 bin/a5tune bin/a5create bin/a5click bin/a5export bin/a5import bin/a5recover bin/a5rebuild bin/a5peaks $(PREFIX)/bin/
 	install -m 755 bin/aspflac $(PREFIX)/bin/a5flac
 	install -m 755 tools/ur22c tools/a5ur22c.a5p $(PREFIX)/bin/
+	@mkdir -p $(PREFIX)/etc/a5ur22c
+	install -m 644 share/ur22c-unknown.json $(PREFIX)/etc/a5ur22c/unknown.json
 	@mkdir -p $(PREFIX)/share/applications
 	sed 's|@BIN@|$(PREFIX)/bin|' share/a5ur22c.desktop > $(PREFIX)/share/applications/a5ur22c.desktop
 	@mkdir -p $(PREFIX)/etc

@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+"""ur22c-probe: find the range of every unnamed UR22C parameter by writing and reading back.
+
+  ur22c-probe OUT.json [FIRST [LAST]]
+
+For each unnamed number from FIRST to LAST (default 0 to 195), input 1 only, the value is
+walked up and down until the card refuses it, then the edge is found by halving.  The original
+value is always put back, also on Ctrl-C or an error.  Some numbers are tied to others (mute pairs),
+so at the end the whole card is compared with how it started and any difference is put right.
+The result is written to OUT.json.
+
+Assumes the accepted values form one unbroken run around the starting value.
+Turn the speakers and headphones down first: some numbers may be levels.
+"""
+import importlib.machinery
+import importlib.util
+import json
+import os
+import sys
+import time
+
+CAP = 20000
+
+
+# Load the ur22c command that sits beside this file.
+def load_ur22c():
+    here = os.path.dirname(os.path.realpath(__file__))
+    loader = importlib.machinery.SourceFileLoader('ur22c', os.path.join(here, 'ur22c'))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader('ur22c', loader))
+    sys.dont_write_bytecode = True
+    loader.exec_module(module)
+    return module
+
+
+# Write a value; true if the card read back exactly that.  One retry if it did not answer.
+def accepted(card, param, value):
+    for attempt in range(2):
+        got = card.set(param, value)
+        if got is not None:
+            return got == value
+    raise RuntimeError(f'#{param}: the card stopped answering')
+
+
+# Walk away from the start in doubling steps, then halve between the last good and first bad value.
+def find_edge(card, param, start, direction):
+    good = start
+    step = 1
+    writes = 0
+    while True:
+        target = good + direction * step
+        if abs(target) > CAP:
+            return good, True, writes
+        writes += 1
+        if not accepted(card, param, target):
+            bad = target
+            break
+        good = target
+        step *= 2
+
+    while abs(bad - good) > 1:
+        middle = (good + bad) // 2
+        writes += 1
+        if accepted(card, param, middle):
+            good = middle
+        else:
+            bad = middle
+
+    return good, False, writes
+
+
+# Every number on both inputs, as it is now.
+def snapshot(card):
+    return {(param, ch): card.get(param, ch) for param in range(196) for ch in (0, 1)}
+
+
+# Put back anything that differs from the snapshot taken at the start; a number that did not
+# answer is not touched.  Returns how many were wrong.
+def repair(card, before):
+    fixed = 0
+    for (param, ch), value in before.items():
+        if value is None or card.get(param, ch) == value:
+            continue
+        card.set(param, value, ch)
+        print(f'repaired #{param} input {ch + 1}: back to {value}', flush=True)
+        fixed += 1
+    return fixed
+
+
+# Probe one number and put it back.
+def probe(card, param, original):
+    low, low_capped, low_writes = find_edge(card, param, original, -1)
+    high, high_capped, high_writes = find_edge(card, param, original, 1)
+    card.set(param, original)
+    if card.get(param) != original:
+        raise RuntimeError(f'#{param}: could not put {original} back')
+    return {'low': low, 'high': high, 'capped': low_capped or high_capped, 'writes': low_writes + high_writes}
+
+
+def main():
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    ur = load_ur22c()
+    out = sys.argv[1]
+    first = int(sys.argv[2]) if len(sys.argv) > 2 else 0
+    last = int(sys.argv[3]) if len(sys.argv) > 3 else 195
+    named = {number for number, *_ in ur.PARAMS.values()}
+    results = {}
+    card = ur.UR22C()
+    before = snapshot(card)
+    current = None
+
+    try:
+        for param in range(first, last + 1):
+            if param in named:
+                continue
+            original = card.get(param, 0)
+            if original is None:
+                print(f'#{param}: no answer, skipped', flush=True)
+                continue
+            current = (param, original)
+            began = time.time()
+            found = probe(card, param, original)
+            current = None
+            found['value'] = original
+            found['value2'] = card.get(param, 1)
+            results[str(param)] = found
+            print(f'#{param}: {found["low"]}..{found["high"]} (was {original}, {found["writes"]} writes, '
+                  f'{time.time() - began:.1f}s)', flush=True)
+            with open(out, 'w') as f:
+                json.dump(results, f, indent=1, sort_keys=True)
+    finally:
+        if current:
+            card.set(*current)
+            print(f'restored #{current[0]} to {current[1]}', flush=True)
+        repair(card, before)
+        card.close()
+
+
+if __name__ == '__main__':
+    main()

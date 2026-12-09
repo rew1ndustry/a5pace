@@ -23,6 +23,15 @@ a5ur22c.a5p
 
 The **Insert FX / channel strip** tab shows only the knobs for the effect selected in **fx-type** on the chosen input. To hear them, set **fx-enable** to on and listen to the input through the card's own monitoring.
 
+## The Unknown tab
+
+One slider for each of the 102 numbers that have no name, with its id and range. The ranges were found with `tools/ur22c-probe`, which wrote test values on input 1 and read them back. The card's own idea of what each means is unknown, so move them gently and note what you hear.
+
+- A few are tied to named settings. For example 10 and 20 sit beside the mutes and moved them when probed.
+- Ranges ending at 16383 were stopped by the probe's limit, so the true top may be higher.
+- Ranges of 0 to 0 accept nothing else, and the slider is greyed.
+- The tab only reads the card when you first open it.
+
 ## Presets
 
 Type a name and press **Save**. Choose a name and press **Load** to put it back.

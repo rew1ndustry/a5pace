@@ -23,7 +23,7 @@ g = load()
 card = g.open_card()
 
 # Every named setting is somewhere in the window, once.
-shown = g.PER_INPUT + g.DEVICE_WIDE
+shown = g.PER_INPUT + g.DEVICE_WIDE + g.UNKNOWN_NAMES
 assert sorted(shown) == sorted(g.PARAMS), set(shown) ^ set(g.PARAMS)
 
 with tempfile.TemporaryDirectory() as folder:
