@@ -44,4 +44,4 @@ Presets are kept in one file, which you can copy to back them up:
 
 ## What is not certain
 
-Only loopback and input volume were checked against the sound of this unit. The other names come from a map of the UR44C and some may be wrong. The amp knob names come from the same map. The output, speaker and mic numbers for Crunch, Lead and Drive are inferred from the spacing of the amp settings, so check those by ear. Noise gate and modulation switches have not been found on this unit.
+Only loopback and input volume were checked against the sound of this unit. The other names come from a map of the UR44C and some may be wrong. The amp knob names come from the same map. The output, speaker and mic numbers for Crunch, Lead and Drive are inferred from the spacing of the amp settings, so check those by ear. The clean amp modulation switch (chorus, off, vibrato) is number 116, found by the same reasoning. The card accepts it but it has not been heard. The noise gate switches have not been found on this unit.

@@ -54,6 +54,7 @@ PARAMS = {
     'clean-middle':      (107, 0, 100, AMP10),
     'clean-treble':      (108, 0, 100, AMP10),
     'clean-presence':    (109, 0, 100, AMP10),
+    'clean-modulation':  (116, 0, 2, '0:Chorus 1:off 2:Vibrato (number inferred)'),
     'clean-vib-speed':   (117, 0, 100, AMP10),
     'clean-vib-depth':   (118, 0, 100, AMP10),
     'clean-output':      (111, 0, 127, ''),
