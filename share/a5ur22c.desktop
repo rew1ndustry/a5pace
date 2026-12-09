@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=a5ur22c
+Comment=Steinberg UR22C mixer, effects and presets
+Exec=@BIN@/a5ur22c.a5p
+Icon=audio-card
+Terminal=false
+Categories=AudioVideo;Audio;Mixer;

@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""Control the Steinberg UR22C DSP (dspMixFx functions) over its 2nd MIDI port.
+
+Protocol from askoriy/urcontrol (UR44C reverse engineering); the UR22C uses the
+same 'F0 43 .. 3E 14' SysEx header. Parameter IDs 0-195 exist on the UR22C.
+Only 'loopback' and input volume have been verified on this unit; the other
+names are carried over from the UR44C map and may be off.
+
+  ur22c loopback [on|off]
+  ur22c get NAME|NUM [-i INPUT]
+  ur22c set NAME|NUM VALUE [-i INPUT]
+  ur22c list                 # named parameters
+  ur22c dump                 # every parameter 0-195, inputs 1-2
+"""
+import argparse, ctypes, ctypes.util, sys, time
+
+PORT = 'hw:UR22C,0,1'
+VOL = '0:-inf 1:-74dB 103:0dB 127:+6dB'
+DB18 = '0:-18dB 180:0dB 360:+18dB'
+
+# name: (param, min, max, notes)          -i selects input (channel byte = input-1)
+PARAMS = {
+    # routing / mixer
+    'loopback':        (100, 0, 1, '0:off 1:on (ch1 only)'),
+    'input-stereo':    (0, 0, 1, '0:mono 1:link in1+in2'),
+    'phase':           (2, 0, 1, '0:normal 1:inverted'),
+    'hpf':             (3, 0, 1, '0:off 1:on'),
+    'hpf-freq':        (4, 0, 4, '0:40 1:60 2:80 3:100 4:120 Hz'),
+    'input-solo':      (7, 0, 1, '0:off 1:solo'),
+    'input-mute':      (9, 0, 1, '0:MUTED 1:unmuted'),
+    'input-volume':    (12, 0, 127, VOL),
+    'input-pan':       (15, -16, 16, '-16:L 0:C 16:R'),
+    'reverb-send':     (14, 0, 127, VOL),
+    'daw-solo':        (17, 0, 1, '0:off 1:solo'),
+    'daw-mute':        (19, 0, 1, '0:MUTED 1:unmuted'),
+    'daw-volume':      (21, 0, 127, VOL),
+    'daw-pan':         (23, -16, 16, '-16:L 0:C 16:R'),
+    'main-mute':       (28, 0, 1, '0:MUTED 1:unmuted'),
+    'main-volume':     (30, 0, 127, VOL),
+    'main-pan':        (32, -16, 16, '-16:L 0:C 16:R'),
+    'reverb-mute':     (77, 0, 1, '0:MUTED 1:unmuted (reverb return)'),
+    'reverb-return':   (79, 0, 127, VOL),
+    # insert FX
+    'fx-rec':          (177, 0, 1, '0:monitor-only 1:FX printed to recording'),
+    'fx-enable':       (178, 0, 1, '0:off 1:on'),
+    'fx-type':         (182, 0, 5, '0:none 1:Ch.Strip 2:Clean 3:Crunch 4:Lead 5:Drive'),
+    # REV-X
+    'reverb-type':     (65, 0, 3, '0:Hall 1:Room 2:Plate 3:Delay(UR44C)'),
+    'reverb-time':     (66, 0, 69, '0:short .. 69:~30s'),
+    'reverb-diffusion': (67, 0, 10, ''),
+    'reverb-predelay': (68, 0, 127, '0:0.1ms 2:3.2ms 127:200ms'),
+    'reverb-hpf':      (69, 0, 52, '0:20Hz 52:8kHz'),
+    'reverb-lpf':      (70, 34, 60, '34:1kHz 60:20kHz'),
+    'reverb-size':     (71, 0, 31, ''),
+    'reverb-hi-ratio': (72, 1, 10, ''),
+    'reverb-lo-ratio': (73, 1, 14, ''),
+    'reverb-decay':    (74, 0, 63, ''),
+    'reverb-lo-freq':  (76, 1, 59, '1:22Hz 32:800Hz 59:18kHz'),
+    # Sweet Spot Morphing Channel Strip
+    'comp-bypass':     (43, 0, 1, '0:on 1:bypassed'),
+    'comp-drive':      (44, 0, 200, '0..200 = 0.0..10.0'),
+    'comp-attack':     (45, 57, 283, '57:0.09ms 184:4.1ms 283:80ms'),
+    'comp-release':    (46, 24, 300, '24:9ms 159:92ms 300:999ms'),
+    'comp-ratio':      (47, 0, 120, '0:1 30:2.5 60:4 90:14 120:inf'),
+    'comp-knee':       (48, 0, 2, '0:soft 1:medium 2:hard'),
+    'sidechain-freq':  (51, 4, 124, '4:20Hz 124:20kHz'),
+    'sidechain-gain':  (52, 0, 360, DB18),
+    'sidechain-q':     (53, 0, 60, '0:0.5 12:1 60:16'),
+    'morph':           (54, 0, 200, 'sweet spot 0..200 = 0.0..10.0'),
+    'eq-bypass':       (55, 0, 1, '0:on 1:bypassed'),
+    'eq-hi-freq':      (56, 60, 124, '60:500Hz 112:10kHz 124:20kHz'),
+    'eq-hi-gain':      (57, 0, 360, DB18),
+    'eq-mid-freq':     (58, 4, 124, '4:20Hz 71:1kHz 124:20kHz'),
+    'eq-mid-gain':     (59, 0, 360, DB18),
+    'eq-mid-q':        (60, 0, 60, '0:0.5 12:1 60:16'),
+    'eq-lo-freq':      (61, 4, 72, '4:20Hz 72:1kHz'),
+    'eq-lo-gain':      (62, 0, 360, DB18),
+    'strip-output':    (63, 0, 360, DB18),
+}
+
+_asound = ctypes.CDLL(ctypes.util.find_library('asound') or 'libasound.so.2')
+HDR_SET = [0xF0, 0x43, 0x10, 0x3E, 0x14, 0x01, 0x01, 0x00]
+HDR_REQ = [0xF0, 0x43, 0x30, 0x3E, 0x14, 0x01, 0x04, 0x02, 0x00]
+KEEPALIVE = [0xF0, 0x43, 0x10, 0x3E, 0x14, 0x00, 0x04, 0x02, 0xF7]
+HDR_REP = [0xF0, 0x43, 0x10, 0x3E, 0x14, 0x01, 0x04, 0x02, 0x00]
+
+
+class UR22C:
+    def __init__(self, port=PORT):
+        self.i, self.o = ctypes.c_void_p(), ctypes.c_void_p()
+        r = _asound.snd_rawmidi_open(ctypes.byref(self.i), ctypes.byref(self.o), port.encode(), 2)
+        if r < 0:
+            sys.exit(f'cannot open {port} (error {r}{", busy" if r == -16 else ""})')
+        self.buf = bytearray()
+        # the first message after open is swallowed; prime the port
+        self._send(KEEPALIVE)
+        list(self._messages(0.1))
+
+    def close(self):
+        _asound.snd_rawmidi_close(self.i)
+        _asound.snd_rawmidi_close(self.o)
+
+    def _send(self, msg):
+        b = bytes(msg)
+        _asound.snd_rawmidi_write(self.o, b, len(b))
+        _asound.snd_rawmidi_drain(self.o)
+
+    def _messages(self, timeout):
+        tmp = ctypes.create_string_buffer(4096)
+        end = time.time() + timeout
+        while time.time() < end:
+            n = _asound.snd_rawmidi_read(self.i, tmp, 4096)
+            if n > 0:
+                self.buf += tmp.raw[:n]
+            while (s := self.buf.find(0xF0)) >= 0 and (e := self.buf.find(0xF7, s)) >= 0:
+                m = list(self.buf[s:e + 1])
+                del self.buf[:e + 1]
+                yield m
+            time.sleep(0.002)
+
+    def get(self, param, ch=0, timeout=2.0):
+        self._send(HDR_REQ + [param >> 7 & 0x7F, param & 0x7F, 0, 0, ch, 0xF7])
+        time.sleep(0.03)
+        self._send(KEEPALIVE)  # device holds its reply until the next message arrives
+        for m in self._messages(timeout):
+            if len(m) == 20 and m[:9] == HDR_REP and m[9] * 128 + m[10] == param and m[13] == ch:
+                v = 0
+                for x in m[14:19]:
+                    v = v << 7 | x
+                v &= 0xFFFFFFFF
+                return v - (1 << 32) if v & 0x80000000 else v
+        return None
+
+    def set(self, param, value, ch=0):
+        v = value & 0xFFFFFFFF
+        self._send(HDR_SET + [param >> 7 & 0x7F, param & 0x7F, 0, 0, ch]
+                   + [v >> s & 0x7F for s in (28, 21, 14, 7, 0)] + [0xF7])
+        return self.get(param, ch)
+
+
+def resolve(key):
+    if key in PARAMS:
+        return PARAMS[key]
+    if key.isdigit():
+        return (int(key), None, None, '')
+    sys.exit(f'unknown parameter {key!r}; see "ur22c list"')
+
+
+def main():
+    ap = argparse.ArgumentParser(description='Steinberg UR22C DSP control', usage=__doc__.split('\n\n', 2)[2])
+    ap.add_argument('cmd', choices=['loopback', 'get', 'set', 'list', 'dump'])
+    ap.add_argument('args', nargs='*')
+    ap.add_argument('-i', '--input', type=int, default=1, help='input/channel number (default 1)')
+    ap.add_argument('-p', '--port', default=PORT)
+    a = ap.parse_args()
+    ch = a.input - 1
+
+    if a.cmd == 'list':
+        for k, (p, lo, hi, n) in PARAMS.items():
+            print(f'{k:18} #{p:<4} {lo:>4}..{hi:<4} {n}')
+        return
+    u = UR22C(a.port)
+    try:
+        if a.cmd == 'loopback':
+            if a.args:
+                want = {'on': 1, '1': 1, 'off': 0, '0': 0}.get(a.args[0])
+                if want is None:
+                    sys.exit('loopback on|off')
+                u.set(100, want)
+            v = u.get(100)
+            print('loopback', {0: 'off', 1: 'on'}.get(v, v))
+        elif a.cmd == 'get':
+            if len(a.args) != 1:
+                sys.exit('get NAME|NUM')
+            print(u.get(resolve(a.args[0])[0], ch))
+        elif a.cmd == 'set':
+            if len(a.args) != 2:
+                sys.exit('set NAME|NUM VALUE')
+            p, lo, hi, _ = resolve(a.args[0])
+            val = int(a.args[1])
+            if lo is not None and not lo <= val <= hi:
+                sys.exit(f'{a.args[0]} range is {lo}..{hi}')
+            got = u.set(p, val, ch)
+            print(got)
+            if got != val:
+                sys.exit('device did not accept value (read back differs)')
+        elif a.cmd == 'dump':
+            names = {p: k for k, (p, *_) in PARAMS.items()}
+            for p in range(196):
+                print(f'{p:4} {names.get(p, ""):18} {u.get(p, 0, 1.0)!s:>6} {u.get(p, 1, 1.0)!s:>6}')
+    finally:
+        u.close()
+
+
+if __name__ == '__main__':
+    main()

@@ -24,3 +24,5 @@ One line each. Written 2026-11-12 so that a later session need not scan the tree
 ## Docs
 - Start: `DESIGN-NOTES.md` (firm design), `TODO.md`, `SHELL.md`, `DATA.md`, `STORE-DESIGN.md`, `EDGE.md`, `GUI.md`.
 - Users: `A5HELL-GUIDE.md`, `A5WEB.md`, `CREATE.md`, `EXPORT.md`, `CALIBRATION.md`, `PROFILES.md`, `RECOVER.md`, `REBUILD.md`. Platforms: `PORTABILITY.md`, `CUBIE.md`. History: `LESSONS.md`, `A5HELL-PLAN.md`. `NAMING.md` the name rules. `COMPING.md` comping takes into solos and remainder tracks: the method and its prototype in `tools/comping/`.
+
+- Sound card: `tools/ur22c` (UR22C DSP command), `tools/a5ur22c.a5p` its window with named presets, `UR22C.md` the guide.
