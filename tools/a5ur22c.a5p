@@ -41,7 +41,10 @@ COMP_NAMES = ['comp-bypass', 'comp-drive', 'comp-attack', 'comp-release', 'comp-
 EQ_NAMES = ['eq-bypass', 'eq-hi-freq', 'eq-hi-gain', 'eq-mid-freq', 'eq-mid-gain', 'eq-mid-q',
             'eq-lo-freq', 'eq-lo-gain']
 STRIP_NAMES = ['morph', 'strip-output']
-PER_INPUT = INPUT_NAMES + FX_NAMES + COMP_NAMES + EQ_NAMES + STRIP_NAMES
+# The knobs of each guitar amp, keyed by its fx-type value.
+AMPS = {2: 'clean', 3: 'crunch', 4: 'lead', 5: 'drive'}
+AMP_NAMES = {amp: [name for name in PARAMS if name.startswith(amp + '-')] for amp in AMPS.values()}
+PER_INPUT = INPUT_NAMES + FX_NAMES + COMP_NAMES + EQ_NAMES + STRIP_NAMES + sum(AMP_NAMES.values(), [])
 
 # Parameters that exist once for the whole card.
 OUTPUT_NAMES = ['daw-volume', 'daw-pan', 'daw-mute', 'daw-solo', 'main-volume', 'main-pan', 'main-mute',
@@ -51,7 +54,7 @@ REVERB_NAMES = ['reverb-type', 'reverb-time', 'reverb-diffusion', 'reverb-predel
                 'reverb-lo-freq', 'reverb-return', 'reverb-mute']
 DEVICE_WIDE = OUTPUT_NAMES + REVERB_NAMES
 
-# Unnamed numbers that look like the guitar amp settings; global presets keep them as they are.
+# The whole guitar amp area, named or not; global presets keep them as they are.
 AMP_NUMBERS = range(101, 176)
 
 # The kinds of effect preset: key, title, and the settings each one holds.
@@ -60,6 +63,7 @@ EFFECTS = {
     'eq': ('EQ', EQ_NAMES),
     'strip': ('Whole channel strip', COMP_NAMES + EQ_NAMES + STRIP_NAMES),
     'reverb': ('Reverb', REVERB_NAMES),
+    **{amp: (amp.title() + ' amp', names) for amp, names in AMP_NAMES.items()},
 }
 
 # Settings shown as buttons instead of a slider: the words for each value.
@@ -82,12 +86,20 @@ CHOICES = {
     'comp-bypass': {0: 'in', 1: 'bypassed'},
     'comp-knee': {0: 'soft', 1: 'medium', 2: 'hard'},
     'eq-bypass': {0: 'in', 1: 'bypassed'},
+    'crunch-type': {0: 'Normal', 1: 'Bright'},
+    'lead-type': {0: 'High', 1: 'Low'},
+    'drive-type': {0: 'Raw1', 1: 'Raw2', 2: 'Vin1', 3: 'Vin2', 4: 'Mod1', 5: 'Mod2'},
+    **{amp + '-mic': {0: 'centre', 1: 'edge'} for amp in AMPS.values()},
 }
 
 
 # The readable form of a value, only where the conversion is known exactly.
 def describe(name, value):
     notes = PARAMS[name][3]
+    if notes == ur.AMP10:
+        return f'{value / 10:.1f}'
+    if notes == ur.SPEAKER:
+        return dict(word.split(':') for word in notes.split()).get(str(value), str(value))
     if notes == ur.DB18:
         return f'{(value - 180) / 10:+.1f} dB'
     if name in ('comp-drive', 'morph'):
@@ -439,9 +451,19 @@ class App:
 
         strip = ttk.Frame(tabs, padding=6)
         tabs.add(strip, text='Insert FX / channel strip')
-        self.group(strip, 'Insert FX (this input)', FX_NAMES + STRIP_NAMES, 0, 0, 'strip')
-        self.group(strip, 'Compressor and sidechain', COMP_NAMES, 1, 0, 'compressor')
-        self.group(strip, 'EQ', EQ_NAMES, 1, 1, 'eq')
+        self.group(strip, 'Insert FX (this input)', FX_NAMES, 0, 0)
+        self.panels = {}
+        none = ttk.Frame(strip)
+        ttk.Label(none, text='No insert effect selected.', padding=6).grid()
+        self.panels[0] = none
+        chain = ttk.Frame(strip)
+        self.group(chain, 'Compressor and sidechain', COMP_NAMES, 0, 0, 'compressor')
+        self.group(chain, 'EQ', EQ_NAMES, 0, 1, 'eq')
+        self.group(chain, 'Channel strip', STRIP_NAMES, 1, 0, 'strip')
+        self.panels[1] = chain
+        for value, amp in AMPS.items():
+            self.panels[value] = ttk.Frame(strip)
+            self.group(self.panels[value], amp.title() + ' amp', AMP_NAMES[amp], 0, 0, amp)
 
         reverb = ttk.Frame(tabs, padding=6)
         tabs.add(reverb, text='Reverb')
@@ -449,6 +471,15 @@ class App:
 
         self.build_number_tab(tabs)
         ttk.Label(self.root, textvariable=self.status, relief='sunken', anchor='w', padding=3).pack(fill='x')
+
+    # Show the knobs that belong to this input's insert effect.
+    def show_panel(self):
+        chosen = self.values.get(('fx-type', self.input.get()))
+        for value, panel in self.panels.items():
+            if value == chosen:
+                panel.grid(row=1, column=0, sticky='nw')
+            else:
+                panel.grid_remove()
 
     # A framed set of controls, with its preset bar underneath when it is an effect.
     def group(self, parent, title, names, row, column, kind=None):
@@ -509,6 +540,7 @@ class App:
     def redraw(self):
         for control in self.controls:
             control.show(self.values.get((control.name, channel_of(control.name, self.input.get()))))
+        self.show_panel()
 
     # Read every named setting from the card.
     def refresh(self):
@@ -535,6 +567,8 @@ class App:
     def send(self, name, ch, value):
         key = (name, ch)
         self.values[key] = value
+        if name == 'fx-type':
+            self.show_panel()
         queued = key in self.pending
         self.pending[key] = value
         if queued:

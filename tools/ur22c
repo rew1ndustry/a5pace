@@ -17,6 +17,8 @@ import argparse, ctypes, ctypes.util, sys, time
 PORT = 'hw:UR22C,0,1'
 VOL = '0:-inf 1:-74dB 103:0dB 127:+6dB'
 DB18 = '0:-18dB 180:0dB 360:+18dB'
+AMP10 = '0..100 = 0.0..10.0'
+SPEAKER = '1:BS4x12 2:AC2x12 3:AC1x12 4:4x10 5:BC2x12 6:AM4x12 7:YC4x12 8:JC2x12'
 
 # name: (param, min, max, notes)          -i selects input (channel byte = input-1)
 PARAMS = {
@@ -44,6 +46,48 @@ PARAMS = {
     'fx-rec':          (177, 0, 1, '0:monitor-only 1:FX printed to recording'),
     'fx-enable':       (178, 0, 1, '0:off 1:on'),
     'fx-type':         (182, 0, 5, '0:none 1:Ch.Strip 2:Clean 3:Crunch 4:Lead 5:Drive'),
+    # guitar amps (from urcontrol; output, speaker and mic numbers inferred for crunch, lead, drive)
+    'clean-blend':       (103, 0, 100, AMP10),
+    'clean-volume':      (104, 0, 100, AMP10),
+    'clean-distortion':  (105, 0, 100, AMP10),
+    'clean-bass':        (106, 0, 100, AMP10),
+    'clean-middle':      (107, 0, 100, AMP10),
+    'clean-treble':      (108, 0, 100, AMP10),
+    'clean-presence':    (109, 0, 100, AMP10),
+    'clean-vib-speed':   (117, 0, 100, AMP10),
+    'clean-vib-depth':   (118, 0, 100, AMP10),
+    'clean-output':      (111, 0, 127, ''),
+    'clean-speaker':     (113, 1, 8, SPEAKER),
+    'clean-mic':         (115, 0, 1, '0:Center 1:Edge'),
+    'crunch-type':       (121, 0, 1, '0:Normal 1:Bright'),
+    'crunch-gain':       (122, 0, 100, AMP10),
+    'crunch-bass':       (124, 0, 100, AMP10),
+    'crunch-middle':     (125, 0, 100, AMP10),
+    'crunch-treble':     (126, 0, 100, AMP10),
+    'crunch-presence':   (127, 0, 100, AMP10),
+    'crunch-output':     (129, 0, 127, ''),
+    'crunch-speaker':    (131, 1, 8, SPEAKER),
+    'crunch-mic':        (133, 0, 1, '0:Center 1:Edge'),
+    'lead-type':         (139, 0, 1, '0:High 1:Low'),
+    'lead-gain':         (140, 0, 100, AMP10),
+    'lead-master':       (146, 0, 100, AMP10),
+    'lead-bass':         (142, 0, 100, AMP10),
+    'lead-middle':       (143, 0, 100, AMP10),
+    'lead-treble':       (144, 0, 100, AMP10),
+    'lead-presence':     (145, 0, 100, AMP10),
+    'lead-output':       (147, 0, 127, ''),
+    'lead-speaker':      (149, 1, 8, SPEAKER),
+    'lead-mic':          (151, 0, 1, '0:Center 1:Edge'),
+    'drive-type':        (157, 0, 5, '0:Raw1 1:Raw2 2:Vintage1 3:Vintage2 4:Modern1 5:Modern2'),
+    'drive-gain':        (158, 0, 100, AMP10),
+    'drive-master':      (164, 0, 100, AMP10),
+    'drive-bass':        (160, 0, 100, AMP10),
+    'drive-middle':      (161, 0, 100, AMP10),
+    'drive-treble':      (162, 0, 100, AMP10),
+    'drive-presence':    (163, 0, 100, AMP10),
+    'drive-output':      (165, 0, 127, ''),
+    'drive-speaker':     (167, 1, 8, SPEAKER),
+    'drive-mic':         (169, 0, 1, '0:Center 1:Edge'),
     # REV-X
     'reverb-type':     (65, 0, 3, '0:Hall 1:Room 2:Plate 3:Delay(UR44C)'),
     'reverb-time':     (66, 0, 69, '0:short .. 69:~30s'),
