@@ -316,12 +316,15 @@ class Tooltip:
         widget.bind('<Leave>', self.hide)
 
     def show(self, _event):
+        text = self.text() if callable(self.text) else self.text
+        if not text:
+            return
         self.window = tk.Toplevel(self.widget)
         self.window.wm_overrideredirect(True)
         x = self.widget.winfo_rootx() + 10
         y = self.widget.winfo_rooty() + self.widget.winfo_height() + 2
         self.window.wm_geometry(f'+{x}+{y}')
-        tk.Label(self.window, text=self.text, background='#ffffe0', relief='solid', borderwidth=1).pack()
+        tk.Label(self.window, text=text, background='#ffffe0', relief='solid', borderwidth=1).pack()
 
     def hide(self, _event):
         if self.window:
@@ -391,6 +394,7 @@ class Control:
         self.var = tk.IntVar(value=self.low)
         self.word = tk.StringVar()
         self.widgets = []
+        self.buttons = {}
         self.bar = None
         self.text = None
 
@@ -407,11 +411,20 @@ class Control:
                                          command=lambda: self.picked(self.var.get()))
                 button.pack(side='left', padx=(0, 6))
                 self.widgets.append(button)
+                self.buttons[value] = button
+                if name == 'fx-type' and value in AMPS:
+                    Tooltip(button, self.amp_hint)
         else:
             self.bar = RangeBar(parent, self.low, self.high, self.picked)
             self.bar.grid(row=row, column=1, sticky='we')
             self.text = ttk.Label(parent, width=9, anchor='e')
             self.text.grid(row=row, column=2, sticky='e', padx=(6, 0))
+
+    # The card refuses the amps on input 1, so say so when that input is chosen.
+    def amp_hint(self):
+        if self.channels()[0] == 0:
+            return 'The card only allows the amps on input 2'
+        return ''
 
     # The inputs this setting is written to.  The amp knobs and the card-wide settings use input 1's copy.
     def channels(self):
@@ -433,6 +446,9 @@ class Control:
             widget.configure(state='normal' if flag else 'disabled')
         if self.bar:
             self.bar.enable(flag)
+        if self.name == 'fx-type' and flag and self.channels()[0] == 0:
+            for amp in AMPS:
+                self.buttons[amp].configure(state='disabled')
         if value is None:
             self.word.set('')
             if self.text:
@@ -505,6 +521,7 @@ class App:
         self.values = {}
         self.pending = {}
         self.unknown_on = False
+        self.inflight = set()
         self.unknown_ch = tk.IntVar(value=0)
         self.controls = []
         self.input = tk.IntVar(value=0)
@@ -666,20 +683,26 @@ class App:
             control.show(self.values.get((control.name, control.channels()[0])))
         self.show_panel()
 
-    # Read every named setting from the card.
-    def refresh(self):
+    # Read settings from the card: all of them, or just the (name, input) pairs asked for.
+    # A reading never replaces a setting that is being changed, and a missed answer keeps the old value.
+    def refresh(self, keys=None):
         self.say('reading the card...')
+        if keys is None:
+            keys = []
+            for name in PER_INPUT + DEVICE_WIDE + (UNKNOWN_NAMES if self.unknown_on else []):
+                for ch in (0, 1) if name in PER_CHANNEL else (0,):
+                    keys.append((name, ch))
 
         def job(card):
-            found = {}
-            names = PER_INPUT + DEVICE_WIDE + (UNKNOWN_NAMES if self.unknown_on else [])
-            for name in names:
-                for ch in (0, 1) if name in PER_CHANNEL else (0,):
-                    found[(name, ch)] = card.get(PARAMS[name][0], ch)
-            return found
+            return {key: card.get(PARAMS[key[0]][0], key[1]) for key in keys}
 
         def then(found):
-            self.values = found
+            for key, value in found.items():
+                if key in self.pending or key in self.inflight:
+                    continue
+                if value is None and self.values.get(key) is not None:
+                    continue
+                self.values[key] = value
             self.redraw()
             if all(v is None for v in found.values()):
                 self.say('the card did not answer')
@@ -688,10 +711,15 @@ class App:
 
         self.worker.submit(job, then)
 
+    # What an effect change can alter: that input's settings and the amp knobs.
+    def effect_keys(self, ch):
+        return [(name, ch) for name in PER_INPUT] + [(name, 0) for name in AMP_ALL]
+
     # Send one changed setting.  While a slider is dragged only the newest value is sent.
     def send(self, name, ch, value):
         key = (name, ch)
         self.values[key] = value
+        self.inflight.add(key)
         if name == 'fx-type':
             self.show_panel()
         queued = key in self.pending
@@ -705,12 +733,13 @@ class App:
 
         def then(result):
             new, got = result
+            self.inflight.discard(key)
             if key in self.pending or self.values.get(key) != new:
                 return
             if got == new:
                 self.say(f'{name} = {describe(name, got)}')
                 if name == 'fx-type':
-                    self.refresh()
+                    self.refresh(self.effect_keys(ch))
                 return
             self.say(f'the card did not accept {name} = {new}; it reads {got}')
             self.values[key] = got
@@ -759,6 +788,7 @@ class App:
             then, result, error = self.worker.done.get()
             if error:
                 self.pending.clear()
+                self.inflight.clear()
                 self.say(f'card error: {error}')
             elif then:
                 then(result)
