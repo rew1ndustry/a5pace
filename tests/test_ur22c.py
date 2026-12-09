@@ -22,6 +22,10 @@ def load():
 g = load()
 card = g.open_card()
 
+# The amp knobs are card-wide, so they are always written to input 1's copy.
+assert g.channel_of('lead-gain', 1) == 0
+assert g.channel_of('comp-drive', 1) == 1
+
 # Every named setting is somewhere in the window, once.
 shown = g.PER_INPUT + g.DEVICE_WIDE + g.UNKNOWN_NAMES
 assert sorted(shown) == sorted(g.PARAMS), set(shown) ^ set(g.PARAMS)
@@ -41,12 +45,15 @@ with tempfile.TemporaryDirectory() as folder:
     # A global preset puts back both inputs, the shared settings and the amp numbers.
     card.set(g.PARAMS['main-volume'][0], 90, 0)
     card.set(110, 7, 1)
+    card.set(g.PARAMS['lead-gain'][0], 77, 0)
     presets.put('global', 'mine', g.read_global(card))
     card.set(g.PARAMS['main-volume'][0], 10, 0)
     card.set(110, 8, 1)
+    card.set(g.PARAMS['lead-gain'][0], 5, 0)
     assert g.apply_writes(card, g.global_writes(g.Presets(path).get('global', 'mine'))) == []
     assert card.get(g.PARAMS['main-volume'][0], 0) == 90
     assert card.get(110, 1) == 7
+    assert card.get(g.PARAMS['lead-gain'][0], 0) == 77
 
     presets.delete('eq', 'bright')
     assert g.Presets(path).names('eq') == []

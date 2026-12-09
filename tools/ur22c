@@ -200,6 +200,10 @@ def main():
     a = ap.parse_args()
     ch = a.input - 1
 
+    # the amp knobs are shared by the whole card: only the copy on input 1 is used
+    if a.args and a.args[0].split('-')[0] in ('clean', 'crunch', 'lead', 'drive'):
+        ch = 0
+
     if a.cmd == 'list':
         for k, (p, lo, hi, n) in PARAMS.items():
             print(f'{k:18} #{p:<4} {lo:>4}..{hi:<4} {n}')
