@@ -25,6 +25,8 @@ a5ur22c.a5p
 
 The amp knobs are shared by the whole card, and the card only listens to the copy on input 1. The window and the `ur22c` command both write them there whichever input is chosen. Writing them through input 2 was accepted and then ignored, which was found by recording the card's input with the effect printed to it. In that test the amp on input 1 did not respond to its knobs at all, so the amps may only work on input 2.
 
+Input 1 refuses every amp. It accepts only none or Ch.Strip, and answers any amp request with Ch.Strip, so the window greys the amps out while input 1 is chosen. Input 2 takes them all.
+
 Choosing a different amp makes the card load that amp's own settings, so the window re-reads the card at that moment.
 
 The **Insert FX / channel strip** tab shows only the knobs for the effect selected in **fx-type** on the chosen input. To hear them, set **fx-enable** to on and listen to the input through the card's own monitoring.
