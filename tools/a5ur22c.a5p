@@ -44,7 +44,8 @@ STRIP_NAMES = ['morph', 'strip-output']
 # The knobs of each guitar amp, keyed by its fx-type value.
 AMPS = {2: 'clean', 3: 'crunch', 4: 'lead', 5: 'drive'}
 AMP_NAMES = {amp: [name for name in PARAMS if name.startswith(amp + '-')] for amp in AMPS.values()}
-PER_INPUT = INPUT_NAMES + FX_NAMES + COMP_NAMES + EQ_NAMES + STRIP_NAMES + sum(AMP_NAMES.values(), [])
+AMP_ALL = sum(AMP_NAMES.values(), [])
+PER_INPUT = INPUT_NAMES + FX_NAMES + COMP_NAMES + EQ_NAMES + STRIP_NAMES
 
 # Parameters that exist once for the whole card.
 OUTPUT_NAMES = ['daw-volume', 'daw-pan', 'daw-mute', 'daw-solo', 'main-volume', 'main-pan', 'main-mute',
@@ -52,7 +53,8 @@ OUTPUT_NAMES = ['daw-volume', 'daw-pan', 'daw-mute', 'daw-solo', 'main-volume', 
 REVERB_NAMES = ['reverb-type', 'reverb-time', 'reverb-diffusion', 'reverb-predelay', 'reverb-hpf',
                 'reverb-lpf', 'reverb-size', 'reverb-hi-ratio', 'reverb-lo-ratio', 'reverb-decay',
                 'reverb-lo-freq', 'reverb-return', 'reverb-mute']
-DEVICE_WIDE = OUTPUT_NAMES + REVERB_NAMES
+# The amp knobs belong here: the card only listens to input 1's copy of them.
+DEVICE_WIDE = OUTPUT_NAMES + REVERB_NAMES + AMP_ALL
 
 # Numbers with no name, with the ranges found by tools/ur22c-probe.
 def load_unknown():
@@ -71,7 +73,8 @@ for number in sorted(load_unknown().items(), key=lambda item: int(item[0])):
     if int(key) in {p[0] for p in PARAMS.values()}:
         continue
     name = f'#{key}'
-    PARAMS[name] = (int(key), found['low'], found['high'], f"unknown; first read as {found['value']}")
+    PARAMS[name] = (int(key), found['low'], found['high'], f"unknown; first read as {found['value']}"
+                    + (f"; {found['note']}" if found.get('note') else ''))
     UNKNOWN_NAMES.append(name)
 PER_CHANNEL = set(PER_INPUT) | set(UNKNOWN_NAMES)
 
@@ -134,6 +137,11 @@ def describe(name, value):
         marks = {0: '-inf', 1: '-74 dB', 103: '0 dB', 127: '+6 dB'}
         return marks.get(value, str(value))
     return str(value)
+
+
+# True for the numbers that have no name.
+def name_is_unknown(name):
+    return name[0] == '#'
 
 
 # Where a named setting lives: inputs are 0 and 1, card-wide settings are always 0.
@@ -227,6 +235,8 @@ def global_writes(content):
         for number, value in content['amp'][ch].items():
             writes.append((int(number), ch, value, f'#{number} input {ch + 1}'))
         for name, value in content['inputs'][ch].items():
+            if name in AMP_ALL:
+                continue
             writes.append((PARAMS[name][0], ch, value, f'{name} input {ch + 1}'))
     for name, value in content['device'].items():
         writes.append((PARAMS[name][0], 0, value, name))
@@ -319,64 +329,119 @@ class Tooltip:
             self.window = None
 
 
-# One setting: its label and either a slider or a row of buttons.
+# A bar to click on: the value under the click is chosen.  There is no thumb to drag.
+class RangeBar(tk.Canvas):
+    def __init__(self, parent, low, high, command, width=230):
+        super().__init__(parent, width=width, height=18, highlightthickness=1, highlightbackground='#777',
+                         background='#e8e8e8')
+        self.low = low
+        self.high = high
+        self.command = command
+        self.size = width
+        self.value = low
+        self.enabled = True
+        self.bind('<Button-1>', self.click)
+        self.bind('<Button-4>', lambda _: self.step(1))
+        self.bind('<Button-5>', lambda _: self.step(-1))
+        self.draw()
+
+    # The mouse wheel moves one step.
+    def step(self, direction):
+        if self.enabled:
+            self.pick(self.value + direction)
+
+    def click(self, event):
+        if self.enabled and self.high > self.low:
+            self.pick(self.low + round(event.x / self.size * (self.high - self.low)))
+
+    def pick(self, value):
+        value = min(self.high, max(self.low, value))
+        self.set(value)
+        self.command(value)
+
+    # Show a value without telling anyone.
+    def set(self, value):
+        self.value = min(self.high, max(self.low, value))
+        self.draw()
+
+    def enable(self, flag):
+        self.enabled = flag
+        self.draw()
+
+    def draw(self):
+        self.delete('all')
+        if self.high > self.low:
+            right = self.size * (self.value - self.low) / (self.high - self.low)
+        else:
+            right = 0
+        colour = '#3b6ea5' if self.enabled else '#aaaaaa'
+        self.create_rectangle(0, 0, right, 20, fill=colour, outline=colour)
+
+
+# One setting: its label, and a switch, a row of buttons, or a bar to click on.
 class Control:
     def __init__(self, app, parent, row, name):
         self.app = app
         self.name = name
         self.param, self.low, self.high, notes = PARAMS[name]
-        label = ttk.Label(parent, text=name if name[0] != '#' else f'{name}   {self.low}..{self.high}')
+        words = f'{name}   {self.low}/{self.high}' if name[0] == '#' else name
+        label = ttk.Label(parent, text=words)
         label.grid(row=row, column=0, sticky='w', padx=(0, 8), pady=1)
-        Tooltip(label, f'#{self.param}  {self.low}..{self.high}  {notes}')
+        Tooltip(label, f'#{self.param}   {self.low}/{self.high}   {notes}')
         self.var = tk.IntVar(value=self.low)
+        self.word = tk.StringVar()
         self.widgets = []
+        self.bar = None
+        self.text = None
 
-        if name in CHOICES:
+        if self.low == 0 and self.high == 1:
+            switch = ttk.Checkbutton(parent, textvariable=self.word, variable=self.var, onvalue=1, offvalue=0,
+                                     command=lambda: self.picked(self.var.get()))
+            switch.grid(row=row, column=1, columnspan=2, sticky='w')
+            self.widgets.append(switch)
+        elif name in CHOICES:
             box = ttk.Frame(parent)
             box.grid(row=row, column=1, columnspan=2, sticky='w')
             for value, word in CHOICES[name].items():
-                button = ttk.Radiobutton(box, text=word, value=value, variable=self.var, command=self.changed)
+                button = ttk.Radiobutton(box, text=word, value=value, variable=self.var,
+                                         command=lambda: self.picked(self.var.get()))
                 button.pack(side='left', padx=(0, 6))
                 self.widgets.append(button)
-            self.text = None
         else:
-            scale = tk.Scale(parent, from_=self.low, to=self.high, orient='horizontal', showvalue=False,
-                             length=230, variable=self.var, command=lambda _: self.changed())
-            scale.grid(row=row, column=1, sticky='we')
-            scale.bind('<Button-1>', lambda _: scale.focus_set(), add='+')
-            scale.bind('<Button-4>', lambda _: self.nudge(1))
-            scale.bind('<Button-5>', lambda _: self.nudge(-1))
-            self.widgets.append(scale)
+            self.bar = RangeBar(parent, self.low, self.high, self.picked)
+            self.bar.grid(row=row, column=1, sticky='we')
             self.text = ttk.Label(parent, width=9, anchor='e')
             self.text.grid(row=row, column=2, sticky='e', padx=(6, 0))
 
-    # Mouse wheel: one step.
-    def nudge(self, step):
-        self.var.set(min(self.high, max(self.low, self.var.get() + step)))
-        self.changed()
+    # The inputs this setting is written to.  The amp knobs and the card-wide settings use input 1's copy.
+    def channels(self):
+        if name_is_unknown(self.name):
+            choice = self.app.unknown_ch.get()
+            return [0, 1] if choice == 2 else [choice]
+        return [channel_of(self.name, self.app.input.get())]
 
-    # The user moved it.  Echoes of values we set ourselves are ignored.
-    def changed(self):
-        ch = channel_of(self.name, self.app.input.get())
-        value = self.var.get()
-        known = self.app.values.get((self.name, ch))
-        if known is None:
-            return
-        if value == min(self.high, max(self.low, known)):
-            return
-        self.app.send(self.name, ch, value)
+    # The user chose a value.
+    def picked(self, value):
+        for ch in self.channels():
+            self.app.send(self.name, ch, value)
         self.show(value)
 
-    # Display a value, or grey the control out if the card did not answer.
+    # Display a value, or grey the control out if the card did not answer or has only one value.
     def show(self, value):
-        state = 'disabled' if value is None or self.low == self.high else 'normal'
+        flag = value is not None and self.low != self.high
         for widget in self.widgets:
-            widget.configure(state=state)
+            widget.configure(state='normal' if flag else 'disabled')
+        if self.bar:
+            self.bar.enable(flag)
         if value is None:
+            self.word.set('')
             if self.text:
                 self.text.configure(text='--')
             return
         self.var.set(value)
+        self.word.set(CHOICES.get(self.name, {0: 'off', 1: 'on'}).get(value, str(value)))
+        if self.bar:
+            self.bar.set(value)
         if self.text:
             self.text.configure(text=describe(self.name, value))
 
@@ -440,6 +505,7 @@ class App:
         self.values = {}
         self.pending = {}
         self.unknown_on = False
+        self.unknown_ch = tk.IntVar(value=0)
         self.controls = []
         self.input = tk.IntVar(value=0)
         self.status = tk.StringVar()
@@ -564,8 +630,14 @@ class App:
         self.tabs = tabs
         self.unknown_on = False
         tabs.bind('<<NotebookTabChanged>>', self.tab_changed)
-        ttk.Label(outer, text='Numbers with no name: the id and the range the card accepts. Use the scroll bar.'
+        ttk.Label(outer, text='Numbers with no name: the id, then the lowest/highest the card accepts. Click a bar to set it.'
                   ).pack(anchor='w')
+        where = ttk.Frame(outer)
+        where.pack(anchor='w')
+        ttk.Label(where, text='Write to:').pack(side='left')
+        for value, words in ((0, 'Input 1'), (1, 'Input 2'), (2, 'Both')):
+            ttk.Radiobutton(where, text=words, value=value, variable=self.unknown_ch,
+                            command=self.redraw).pack(side='left', padx=6)
         holder = ttk.Frame(outer)
         holder.pack(fill='both', expand=True)
         canvas = tk.Canvas(holder, height=470, highlightthickness=0)
@@ -591,7 +663,7 @@ class App:
     # Show the cached values for the chosen input.
     def redraw(self):
         for control in self.controls:
-            control.show(self.values.get((control.name, channel_of(control.name, self.input.get()))))
+            control.show(self.values.get((control.name, control.channels()[0])))
         self.show_panel()
 
     # Read every named setting from the card.
@@ -637,6 +709,8 @@ class App:
                 return
             if got == new:
                 self.say(f'{name} = {describe(name, got)}')
+                if name == 'fx-type':
+                    self.refresh()
                 return
             self.say(f'the card did not accept {name} = {new}; it reads {got}')
             self.values[key] = got
