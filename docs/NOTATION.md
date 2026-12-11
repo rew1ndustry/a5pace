@@ -41,7 +41,7 @@ The work files go to `~/arb/asp5/scratch/notation/`, which git ignores.
 
 ## Known limits
 
-- No beams, no tuplets, no tremolo marks, and no tempo markings on the staff.
+- No beams, no tuplets, and no tempo markings on the staff.
 - The audio file path is fixed in the script (the trimmed bed14 render), and the bars shown stop at bar 84.
 - The comp part is machine generated, so some bars look busy.
 - Checked by looking at sample frames and pages only, not by watching the full video.
