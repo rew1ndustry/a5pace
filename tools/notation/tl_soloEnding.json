@@ -1,0 +1,14 @@
+{
+  "title": "Transylvanian Lullaby",
+  "audio": "~/Desktop/transylvanianLullabyBeds/transylvanianLullaby_bed14-just-soloEnding-trimmed.flac",
+  "tempo_from": "~/Desktop/transylvanianLullabyBeds/Transylvanian_Lullaby_Swing_just_soloEnding_Violin_melody.mid",
+  "chords": "tl_chords.txt",
+  "key": -4,
+  "swing": true,
+  "staves": [
+    {"name": "Violin", "files": ["~/Desktop/transylvanianLullabyBeds/Transylvanian_Lullaby_Swing_just_soloEnding_Violin_melody.mid"], "clef": "treble"},
+    {"name": "Violin comp 1", "files": ["~/Desktop/transylvanianLullabyBeds/Transylvanian_Lullaby_Swing_just_soloEnding_Violin_comp.mid"], "clef": "treble", "voice": "upper", "tremolo": true, "shortest": 0.5},
+    {"name": "Violin comp 2", "files": ["~/Desktop/transylvanianLullabyBeds/Transylvanian_Lullaby_Swing_just_soloEnding_Violin_comp.mid"], "clef": "treble", "voice": "lower", "tremolo": true, "shortest": 0.5},
+    {"name": "Bass (written)", "files": ["~/Desktop/transylvanianLullabyBeds/Transylvanian_Lullaby_Swing_just_soloEnding_Bass_pizz.mid", "~/Desktop/transylvanianLullabyBeds/Transylvanian_Lullaby_Swing_just_soloEnding_Bass_arco.mid"], "tags": ["pizz.", "arco"], "clef": "bass", "transpose": 12}
+  ]
+}

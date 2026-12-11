@@ -39,6 +39,32 @@ The work files go to `~/arb/asp5/scratch/notation/`, which git ignores.
 - The comp part is split by onset into an upper and a lower staff, so double stops show on two staves.
 - The cursor is a red line, and each sounding notehead is drawn red over the page image.
 
+## a5scoremidi.py: a score overlay for any MIDI files
+
+This is the general tool. It reads MIDI files named in a JSON config, engraves them as staves, and writes a video with one row of score in the bottom half of the frame. The score scrolls smoothly from right to left under a fixed red cursor at one eighth of the width from the left. The clefs, key signature and staff names stay put on the left. The top half of the frame is empty, so a video can go underneath later.
+
+Run it from `tools/notation/`:
+
+```
+python3 a5scoremidi.py tl_soloEnding.json --sample 10 60 150
+python3 a5scoremidi.py tl_soloEnding.json --out overlay.mp4 --alpha-out overlay_alpha.webm
+```
+
+- `--sample SEC ...` saves a still frame at each time to `scratch/notation/scoremidi/sample-N.png`, to check the look first.
+- `--out` writes white notation on black with the audio. `--alpha-out` writes the same frames as VP9 with a transparent background and no audio, to lay over a video in an editor.
+- `--color R,G,B` changes the notation colour (default white). `--px-per-beat N` changes the scroll scale (default 120). `--fps N` changes the frame rate (default 30).
+
+The config file has these keys. Paths are relative to the config file, and `~` works.
+
+- `title`, `audio` (optional, sets the video length and the sound), `tempo_from` (the MIDI file whose tempo map and time signature are used; default the first staff's first file).
+- `key`: the number of flats as a negative number, or sharps as a positive one (F minor is -4, G major is 1).
+- `swing`: true writes swung offbeats as straight eighths.
+- `chords`: a text file of lines `bar: chord [chord]`. `tl_chords.txt` is an example.
+- `cursor_x`, `color`, `cursor_color`, `px_per_beat`, `fps`, `ottava_above` (default 84; a treble part that goes above this is written an octave lower with an 8va sign, per four bars).
+- `staves`: a list, one per staff, each with `name`, `files` (one or more MIDI files joined onto the staff), and optionally `clef` (`treble`, `bass` or `auto`), `transpose` (semitones written above the sound, for example 12 for double bass), `voice` (`all`, `upper` or `lower`, to split chords across two staves), `tremolo` (true joins rapid repeats into one slashed note), `shortest` (the shortest written note in beats; 0.5 for chops), `tags` (a label per file, such as `pizz.` and `arco`, shown when it changes), `ottava` (false turns the 8va off).
+
+Limits: one time signature for the whole piece, no beams or tuplets, no key changes, and treble and bass clefs only. Rhythm is rounded to 16ths.
+
 ## Known limits
 
 - No beams, no tuplets, and no tempo markings on the staff.

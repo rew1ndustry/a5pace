@@ -1,0 +1,72 @@
+# bar: chord [chord]   (two chords share a bar: beats 1-2 and 3-4)
+6: Fm
+7: Fm
+8: Fm Db
+9: Fm F7
+10: Bbm
+11: Bbm
+12: Gdim
+13: C7
+14: Fm G7
+15: C7
+16: Fm Db
+17: Fm F7
+18: Bbm
+19: Bbm
+20: Fm C7
+21: Db Bbm
+22: Fm C7
+23: Bbm Fm
+24: Fm
+25: C7
+26: Fm
+27: C7
+28: Fm Db
+29: Fm F7
+30: Bbm
+31: Bbm
+32: Gdim
+33: C7
+34: Fm G7
+35: C7
+36: Fm Db
+37: Fm F7
+38: Bbm
+39: Bbm
+40: C7
+41: Db Eb7
+42: Fm C7
+43: Bbm Fm
+44: Fm Db
+45: Fm F7
+46: Bbm
+47: Bbm
+48: Gdim
+49: C7
+50: Fm G7
+51: C7
+52: Fm Db
+53: Fm F7
+54: Bbm
+55: Bbm
+56: C7
+57: Db Eb7
+58: Fm C7
+59: Bbm Fm
+60: Fm Db
+61: Fm F7
+62: Bbm Adim7
+63: Bbm
+64: Gdim
+65: C7
+66: Fm G7
+67: Gm7 C7
+68: Fm Db
+69: Fm F7
+70: Bbm Adim7
+71: Bbm
+72: C7
+73: Db Eb7
+74: Fm C7
+75: Fm C7
+76: Fm
