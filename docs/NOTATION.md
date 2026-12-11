@@ -76,3 +76,12 @@ Limits: one time signature for the whole piece, no beams or tuplets, no key chan
 
 - REAPER renders can crash if the sound card is in use, so do not run them while audio is open.
 - Items in a generated RPP must have `LOOP 0`. With `LOOP 1` and an item longer than its MIDI, the opening of the piece replays after the end.
+
+## pdf2midi: MIDI from a LilyPond score PDF
+
+`tools/notation/pdf2midi/` reads a vector score PDF made by LilyPond (the Emmentaler music font) and writes a MIDI file. It does not use a picture of the page. PyMuPDF gives the exact position of every notehead, rest, accidental, stem, beam, flag and barline, so pitch comes from the head's position against its five staff lines, and the note length from the head shape, flags and beams.
+
+- `a5pdfstaves.py` finds the staves, glyphs, stems, beams and barlines on a page. `a5pdfrhythm.py` turns them into note and rest events. `a5pdfnotes.py` adds pitch, accidentals, ties, dynamics and staccato. `a5pdf2midi.py` writes the MIDI file.
+- The check is that every bar of every staff adds up to its time signature. On the Bella Ciao conducteur they all do, apart from the one-beat pickup bar.
+- The paths and the instrument list (ten staves, one system per page, 4/4, G minor) are written into the scripts for that one score. A different score needs those edited.
+- Ignored: slurs, hairpins, lyrics, repeats and tempo words. The tempo is set by hand in `a5pdf2midi.py` (108 bpm, then slowing over the last five bars).
