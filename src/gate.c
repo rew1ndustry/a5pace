@@ -54,7 +54,8 @@ static int popcount( unsigned v )
 #define SWITCH_CALM 4800 /* held for these samples, 100ms */
 #define SWITCH_PRE 4800 /* samples muted before detection */
 #define SWITCH_MAX ( 3 * HZ ) /* samples muted at most */
-#define SWITCH_FADE 960 /* samples faded back in, 20ms */
+#define SWITCH_BITS 10 /* the fade back in is this many bits long: */
+#define SWITCH_FADE ( 1 << SWITCH_BITS ) /* samples faded back in, 21ms */
 
 typedef struct
   {
@@ -337,6 +338,21 @@ static void gateReset( Gate *g )
   memset( g, 0, sizeof( *g ) );
   }
 
+/* a sample at step i of the fade back in, from 0 (silent) to SWITCH_FADE (itself): a straight line, by shifts and adds
+   only. each bit set in i adds the sample shifted up by that bit, and the sum is shifted down by the length. it is done
+   on the size of the sample, so that both signs round towards silence */
+static s4_t switchFade( s4_t sam, int i )
+  {
+  int64_t size = sam < 0 ? -(int64_t)sam : sam, sum = 0;
+
+  for( int bit = 0; bit <= SWITCH_BITS; ++bit )
+    if( i >> bit & 1 )
+      sum += size << bit;
+
+  sum >>= SWITCH_BITS;
+  return (s4_t)( sam < 0 ? -sum : sum );
+  }
+
 /* SWITCH: an electric violin's switch, or a plug, puts a massive dc
    step on its channel, usually clipped at full scale, settling over a
    second or two; it opened the gate and spoiled takes (wrb1 11_14, 12_4,
@@ -353,7 +369,7 @@ static void gateReset( Gate *g )
 
    the channel is zeroed, in place, before the gate or the take see it,
    until dc stays under -50dBFS for 100ms (3s at most), then faded back
-   in over 20ms; the gate learns nothing from the silence, and learns the
+   in over 21ms; the gate learns nothing from the silence, and learns the
    channel's floor again for half a second after it. logs SWITCH.
    only armed while the gate waits, or in a take's first tick, which the
    switch may have opened itself; the player waits for a take to END
@@ -415,7 +431,7 @@ static void gateSwitchImpl( Gate *g, int32_t *pcm, int32_t *prev, int count, int
         }
       else if( c->fade )
         {
-        pcm[n * 2 + ch] = (int32_t)( pcm[n * 2 + ch] * (double)( SWITCH_FADE - c->fade ) / SWITCH_FADE );
+        pcm[n * 2 + ch] = switchFade( pcm[n * 2 + ch], SWITCH_FADE - c->fade );
         --c->fade;
         }
       }

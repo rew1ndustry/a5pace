@@ -75,3 +75,11 @@ The moves rule and chip model (nut, firm), and the project status notes as they 
 - The output fade is a straight line between the sample at the old shift and at the new one: `a + ( b - a ) * i / n`. It has one multiply and one divide, only in a tick where the shift changes. It is within 2 in 2147483648 of the floating point fade it replaced, and ends exactly on the new shift.
 - The fade changed the output sum of `test_golden`. The split changed no sum.
 - Tests: `tests/test_tick.c` checks the fade against the old one, and the window against a loop kept the plain way.
+
+## The gate's fade in shifts (POLISH-PLAN 4.2b, 2026-12-23)
+
+- After a switch thump the channel is muted, then faded back in. That fade is now shifts and adds only, in `switchFade` in `gate.c`.
+- At step `i` of 1024, each bit set in `i` adds the sample shifted up by that bit. The sum is then shifted down by 10. That is an exact straight line, so there are no steps in it to click.
+- The fade is 1024 samples (21.3 ms) where it was 960 (20 ms), so that the divide is a shift. The gate stays deaf 64 samples longer to match.
+- Only the fade changed. The rest of the gate still measures in floating point.
+- Tests: `tests/test_gate.c` checks every sample of a full scale fade. `tests/gate_diff.sh` gives asp4's own code the new length, and then the two agree to the bit.

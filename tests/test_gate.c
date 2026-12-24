@@ -110,10 +110,58 @@ static void digital_silence( void )
   asp_gate_free( g );
   }
 
+/* the switch's fade: a dc step on the left is muted, then the sound comes back on a straight line, 0 to 1023 of 1024, and
+   is then itself again. the sound is a full scale square of both signs, so any step in the fade would show whole.
+   the right has no step, and must come through untouched */
+static void switch_fade( void )
+  {
+  enum
+    {
+    TICKS = 8,
+    LEN = 1024
+    };
+  static int32_t in[TICKS][2 * ASP_TICK], out[TICKS][2 * ASP_TICK];
+  AspGate *g = asp_gate_new( NULL, NULL );
+
+  for( int t = 0; t < TICKS; t++ )
+    {
+    for( int i = 0; i < ASP_TICK; i++ )
+      {
+      int32_t square = i / 24 % 2 ? INT32_MIN : INT32_MAX;
+      in[t][2 * i] = t == 0 ? 1 << 30 : square;
+      in[t][2 * i + 1] = square - ( square > 0 ? i : -i );
+      }
+    memcpy( out[t], in[t], sizeof out[t] );
+    asp_gate_switch( g, out[t], t ? out[t - 1] : NULL, ASP_TICK, t == 0 );
+    }
+  asp_gate_free( g );
+
+  /* the first sample heard after the mute is number 1 of the fade: number 0 is silent */
+  const int32_t *x = in[0], *y = out[0];
+  int64_t n = TICKS * ASP_TICK, first = ASP_TICK, wrong = 0;
+  while( first < n && y[2 * first] == 0 )
+    first++;
+  CHECK( first > ASP_TICK && first + 2 * LEN < n );
+
+  for( int64_t i = first; i < n; i++ )
+    {
+    int64_t k = i - first + 1;
+    int64_t want = k < LEN ? (int64_t)x[2 * i] * k / LEN : x[2 * i];
+    wrong += y[2 * i] != want;
+    }
+  CHECK( wrong == 0 );
+
+  wrong = 0;
+  for( int64_t i = 0; i < n; i++ )
+    wrong += y[2 * i + 1] != x[2 * i + 1];
+  CHECK( wrong == 0 );
+  }
+
 /* which sounds open the gate, with and without the low cut */
 int main( void )
   {
   digital_silence();
+  switch_fade();
   CHECK( opens( 440, -50, 30, 0 ) && opens( 440, -50, 190, 1 ) ); /* a note opens it, with or without the options */
   CHECK( opens( 80, -50, 30, 0 ) ); /* a bump at 80 Hz opens the old gate ... */
   CHECK( ! opens( 80, -50, 190, 0 ) &&

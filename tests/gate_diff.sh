@@ -3,6 +3,7 @@
 #   tests/gate_diff.sh [ASP4_ASPACE_C] FILES.d32...
 # builds the gate section of asp4's aspace.c as a reference and compares every scan result and
 # every sample the switch touches, tick by tick, over the given audio. exits non zero on any difference.
+# one thing is changed in the reference: the switch's fade is 1024 samples, as ours is now, not 960. the sums are asp4's own.
 set -e
 here=$(cd "$(dirname "$0")/.." && pwd)
 src=${ASP4_C:-$HOME/arb/asp4/aspace.c}
@@ -23,7 +24,7 @@ static void ctlTell( char *f, ... ) { (void)f; }
 #define DB_ dbug(
 #define _UG )
 P
-sed -n '929,1353p' "$src"
+sed -n '929,1353p' "$src" | sed 's/^\(#define SWITCH_FADE[[:space:]]*\)960/\11024/'
 cat <<'P'
 static Gate G;
 void ref_reset( double gate, double ring ) { gateReset( &G ); my_gate = gate; my_ring = ring; }

@@ -6,7 +6,7 @@ From the review of December 2026. Phase 1 (faults) and phase 2 (tests and build)
 
 - Moves start by a fixed count per tick, not a time budget (4.1).
 - The output fade in `asp_mix_out` may become integer arithmetic if it sounds the same (4.2, done).
-- The gate's 20 ms fade after a switch thump is to be done in shift arithmetic (shifts and adds, no multiply). If that cannot be made free of clicks, leave the fade as it is and tell nut.
+- The gate's 20 ms fade after a switch thump is to be done in shift arithmetic (shifts and adds, no multiply) (4.2b, done).
 - The log keeps a pass only if it had a take, a move or a slow tick (4.3). Check first what reads the `top` and `wrap` events.
 
 ## Before you call an item done
@@ -63,7 +63,7 @@ Leave `a5droid.c` alone: it does not compile here, so it cannot be proved.
 
 **4.2 Split the core in two.** Done 2026-12-23, see the end of `DESIGN-NOTES.md`. The loop's part of a tick is `a5tick.h/.c`.
 
-**4.2b The gate's fade in shifts.** Opus. See the decision above.
+**4.2b The gate's fade in shifts.** Done 2026-12-23, see the end of `DESIGN-NOTES.md`.
 
 **4.3 Move slow work out of the loop.** Opus.
 
