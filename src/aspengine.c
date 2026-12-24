@@ -232,22 +232,18 @@ void asp_place_to_mix( AspPlace p, int mono, int *gsh, int *pan )
   *gsh = *pan - l;
   }
 
-// add (sign 1) or take away (sign -1) one frame, as placed, to a mix frame
-static inline void contrib( const int32_t *p, int ch, int src, AspPlace pl, int sign, int64_t *m )
+// how a placement hears a take of ch channels, src being the one channel heard or -1 for all
+static A5View view( AspPlace p, int ch, int src )
   {
   int one = ch == 1 || src >= 0; /* a single channel is heard as mono */
-  int64_t a = p[src >= 0 ? src : 0], b = one ? a : p[1];
-  if( pl.mixed )
-    {
-    int sl, sr;
-    asp_place_shifts( pl, one, &sl, &sr );
-    m[0] += sign * asp_level( a, sl );
-    m[1] += sign * asp_level( b, sr );
-    return;
-    }
-  int64_t s0 = pl.flip ? b : a, s1 = pl.flip ? a : b;
-  m[0] += sign * asp_level( s0, pl.l );
-  m[1] += sign * asp_level( s1, pl.r );
+  int a = src >= 0 ? src : 0, b = one ? a : 1;
+  A5View v = { { a, b }, { p.l, p.r } };
+
+  if( p.mixed )
+    asp_place_shifts( p, one, &v.lev[0], &v.lev[1] );
+  else if( p.flip )
+    v = ( A5View ){ { b, a }, { p.l, p.r } };
+  return v;
   }
 
 // the job's two placements and source channels
@@ -380,37 +376,26 @@ static int fetch( AspJob *j, int64_t f0, int64_t n, int32_t *dst )
   return 0;
   }
 
-// apply the job's next cell on chip k to the chip's mix; 1 when every cell is done, -1 failed
-int asp_job_chip( AspJob *j, int64_t loop, uint32_t k, int64_t *mix, int64_t *cost )
+/* the job's next cell on chip k, read into pcm (room samples) and described as an add whose place is counted from the
+   chip's start; n is 0 if there is no cell. 1 when that was the last cell of all, -1 failed */
+int asp_job_cell( AspJob *j, int64_t loop, uint32_t k, int32_t *pcm, int64_t room, A5Add *add, int64_t *cost )
   {
   int64_t before = j->decoded, r, cf, tot;
   int first;
 
+  memset( add, 0, sizeof *add );
   if( chip_init( j, loop ) || k >= j->chips )
     return -1;
 
   cell_of( j, k, &r, &cf, &first, &tot );
   if( j->cnt[k] < tot )
     {
-
     int64_t o = r + ( first + (int64_t)j->cnt[k] ) * loop, span = j->hi - j->lo;
     int64_t a = o < 0 ? 0 : o, b = o + cf < span ? o + cf : span, n = b - a;
-    int32_t *pcm = n > 0 ? malloc( (size_t)n * j->ch * 4 ) : NULL;
-    if( n <= 0 || ! pcm || fetch( j, j->lo + a, n, pcm ) )
-      {
-      free( pcm );
+    if( n <= 0 || n * j->ch > room || fetch( j, j->lo + a, n, pcm ) )
       return -1;
-      }
 
-    for( int64_t i = 0; i < n; i++ )
-      {
-      const int32_t *p = pcm + i * j->ch;
-      int64_t *m = mix + 2 * ( a - o + i );
-      contrib( p, j->ch, j->osrc, j->from, -1, m );
-      contrib( p, j->ch, j->nsrc, j->to, 1, m );
-      }
-
-    free( pcm );
+    *add = ( A5Add ){ a - o, n, pcm, j->ch, view( j->from, j->ch, j->osrc ), view( j->to, j->ch, j->nsrc ) };
     j->cnt[k]++;
     j->cells_left--;
     }
@@ -418,6 +403,20 @@ int asp_job_chip( AspJob *j, int64_t loop, uint32_t k, int64_t *mix, int64_t *co
   if( cost )
     *cost += j->decoded - before;
   return j->cells_left == 0 ? 1 : 0;
+  }
+
+// apply the job's next cell on chip k to the chip's mix; 1 when every cell is done, -1 failed
+int asp_job_chip( AspJob *j, int64_t loop, uint32_t k, int64_t *mix, int64_t *cost )
+  {
+  int64_t room = (int64_t)ASP_TICK * j->ch;
+  int32_t *pcm = malloc( (size_t)room * sizeof *pcm );
+  A5Add add;
+  int rc = pcm ? asp_job_cell( j, loop, k, pcm, room, &add, cost ) : -1;
+
+  if( rc >= 0 )
+    asp_mix_add( &add, 0, add.n, mix + 2 * add.at );
+  free( pcm );
+  return rc;
   }
 
 // mark the cells of n chips from start as already done, when a move is resumed

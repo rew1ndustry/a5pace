@@ -64,3 +64,14 @@ The moves rule and chip model (nut, firm), and the project status notes as they 
 - A slow tick is one with a `slow_phase` event: a phase of over 20 ms.
 - So the log no longer counts passes: the `pass` number in `wrap` can jump.
 - The test is the last part of `tests/test_core.c`: ten empty passes add no `top` or `wrap`.
+
+## The core is in two parts (POLISH-PLAN 4.2, 2026-12-23)
+
+- `a5tick.h/.c` is what happens to the sound of the loop in a tick: the window of chips, the adds, the peak, the output and its fade. Whole numbers only, with no files, store, clock, allocation or floating point. `tests/test_pure.sh` holds it to that.
+- `aspcore.c` is the host. It keeps the takes, moves, log and commands, reads and writes the chips, and owns the window's memory.
+- The host tells `a5tick` what to add in lists of at most 8 (`A5T_ADDS`). An add is some frames of a take, how they were heard and how they are to be heard. If a tick has more, the list is done and begun again, so no move waits because of it.
+- `asp_job_cell` reads a job's next share of a chip and describes it as an add. `asp_job_chip`, for tanks nobody is playing, is built on it, so both use the same arithmetic (`asp_mix_add`).
+- The live feed is an add too. One chosen input channel no longer goes through a buffer of its own.
+- The output fade is a straight line between the sample at the old shift and at the new one: `a + ( b - a ) * i / n`. It has one multiply and one divide, only in a tick where the shift changes. It is within 2 in 2147483648 of the floating point fade it replaced, and ends exactly on the new shift.
+- The fade changed the output sum of `test_golden`. The split changed no sum.
+- Tests: `tests/test_tick.c` checks the fade against the old one, and the window against a loop kept the plain way.

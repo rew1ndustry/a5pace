@@ -11,7 +11,8 @@ One line each. Written 2026-11-12 so that a later session need not scan the tree
 
 ## The core (a pure function over buffers, no clocks)
 
-- `aspcore.h/.c` the tick loop: sync phase, play phase, window of chips, moves/jobs, live feed, drain. `aspengine.*` the loop kept from the store (takes, placements, mix). `sync.*` the FSK round-trip hunt. `gate.*`, `gatesim.*` when sound starts.
+- `a5tick.h/.c` the loop's part of a tick, whole numbers only: window of chips, adds, peak, output and its fade.
+- `aspcore.h/.c` the tick loop, host of `a5tick`: sync phase, play phase, chips to and from the file, moves/jobs, live feed, drain. `aspengine.*` the loop kept from the store (takes, placements, mix). `sync.*` the FSK round-trip hunt. `gate.*`, `gatesim.*` when sound starts.
 
 ## The library
 
@@ -27,7 +28,7 @@ One line each. Written 2026-11-12 so that a later session need not scan the tree
 
 ## Tests (`make test`, about a minute, `timeout 500`; `make check-san` for memory faults)
 
-- C units: `test_helpers test_chip test_codec test_takefile test_store test_tank test_sync test_core test_job test_mix test_gate test_keeper test_mixparse test_faults test_golden` (golden: checksums of a fixed performance). `run.sh` runs them several at once. `tools/layout.sh` lays C files out and proves the compiled code is the same; `tools/mdlayout.py` lays Markdown files out. Shell end to end: `test_runner test_start test_web test_sdl test_import test_click test_export test_recover test_rebuild test_cal`. `gate_diff`, `sync_diff` compare with asp4's numbers.
+- C units: `test_helpers test_chip test_codec test_takefile test_store test_tank test_tick test_sync test_core test_job test_mix test_gate test_keeper test_mixparse test_faults test_golden` (golden: checksums of a fixed performance). `run.sh` runs them several at once. `tools/layout.sh` lays C files out and proves the compiled code is the same; `tools/mdlayout.py` lays Markdown files out. Shell end to end: `test_runner test_start test_web test_sdl test_import test_click test_export test_recover test_rebuild test_cal`, and `test_pure` (a5tick calls nothing and has no floating point). `gate_diff`, `sync_diff` compare with asp4's numbers.
 
 ## Docs
 

@@ -5,6 +5,7 @@
 #include <math.h>
 #include <unistd.h>
 #include <time.h>
+#include "a5tick.h"
 #include "aspcore.h"
 #include "aspengine.h"
 #include "aspjson.h"
@@ -52,14 +53,6 @@ typedef struct
   int64_t fc, k0, nk, n, nw, vfirst;
   } Move;
 
-/* a chip in the window: the tank's chip a (a = lap * chips + k, counted from the tick the loop began) in memory */
-typedef struct
-  {
-  AspChipHead h;
-  int64_t a;
-  int64_t mix[2 * ASP_TICK];
-  } WChip;
-
 struct AspCore
   {
   AspStore *store;
@@ -71,7 +64,7 @@ struct AspCore
 
   int phase, live, gate_ready, gate_relearn;
   int64_t tick, origin, latency, hush, gone, born;
-  uint64_t iter, peak;
+  uint64_t iter;
   int newt;
 
   int sync_k;
@@ -102,19 +95,21 @@ struct AspCore
   /* the tick's start, the load of the last tick and the worst this pass (percent of a tick). only reported: no
      decision looks at the clock */
   double t_tick, load, load_max;
-  int out_shift; /* how far the last output tick was brought down to fit */
   int mix_now; /* the change being made is to be heard at once, not at the take's next start */
 
   /* level moves, run in order, a slice a tick */
   Move *mv;
   int nmv, capmv;
-  /* the window: chips from the one just behind the record head to the last the next output tick touches; one read
-     at the front and one write at the back a tick. all jobs and the live feed edit the chips here, in memory */
-  WChip *win;
-  int wcap, win_on, win_err;
-  /* chips in the loop; held: [wa0, wa1); next chip the record head has not entered; next chip the output has not
-     reached, where the moves visit; this tick's record start (frames from the loop's start) */
-  int64_t chips, wa0, wa1, w_enter, v_enter, w_P;
+  /* the loop being played: the window of chips, the peak, the output (a5tick.h). win is the window's memory, room for
+     wcap chips; win_err: a chip that would not read has been logged */
+  A5Tick tk;
+  A5Chip *win;
+  int wcap, win_err;
+  int64_t v_enter; /* the next chip the output has not reached, where the moves visit */
+  /* the adds the moves have made ready and the frames they add. when the list is full it is done, and begun again */
+  A5Add add[A5T_ADDS];
+  int nadd;
+  int32_t addpcm[A5T_ADDS][2 * ASP_TICK];
   int drain; /* closing: every move runs as if it were NOW, until none is left */
   /* BUSY_TOP, BUSY_WRAP: there has been a take, a move or a slow phase since the last top, the last wrap, was due */
   int busy;
@@ -122,8 +117,6 @@ struct AspCore
 
 #define BUSY_TOP 1
 #define BUSY_WRAP 2
-
-static int win_fits( const AspCore *c, int64_t latency );
 
 /* write one event to the store's log, printf style, stamped with the current tick */
 static void logf_( AspCore *c, const char *type, const char *form, ... )
@@ -355,7 +348,7 @@ static void resume_moves( AspCore *c )
       m->resumed = 1;
       m->k0 = k->pos;
       m->n = m->nw = k->pass;
-      m->nk = ( k->pos + k->pass ) % c->chips;
+      m->nk = ( k->pos + k->pass ) % c->tk.chips;
       }
     logf_( c, "move_resumed", "{\"take\":%lld,\"first_chip\":%lld,\"chips_done\":%lld}", (long long)k->take,
            (long long)k->pos, (long long)( k->pos >= 0 ? k->pass : 0 ) );
@@ -380,13 +373,13 @@ AspCore *asp_core_open( AspStore *s, AspTank *t, const AspCoreCfg *cfg, char *er
       snprintf( err, errn, "the tank belongs to another session" );
     return NULL;
     }
-  if( asp_tank_frames( t ) < 4 * ASP_TICK )
+  if( ! a5tick_fits( asp_tank_frames( t ), 0 ) )
     {
     if( err )
       snprintf( err, errn, "the loop is too short" );
     return NULL;
     }
-  if( cfg->declared_latency > 0 && asp_tank_frames( t ) < cfg->declared_latency + 4 * ASP_TICK )
+  if( cfg->declared_latency > 0 && ! a5tick_fits( asp_tank_frames( t ), cfg->declared_latency ) )
     {
     if( err )
       snprintf( err, errn, "the loop is too short for the declared latency" );
@@ -398,12 +391,11 @@ AspCore *asp_core_open( AspStore *s, AspTank *t, const AspCoreCfg *cfg, char *er
   c->tank = t;
   c->cfg = *cfg;
   c->size = asp_tank_frames( t );
-  c->chips = asp_tank_chips( t );
+  a5tick_init( &c->tk, c->size, asp_tank_peak( t ) );
   if( c->cfg.moves < 1 )
     c->cfg.moves = MV_OPEN;
   c->live = cfg->live;
   c->iter = asp_tank_iter( t );
-  c->peak = asp_tank_peak( t );
   c->newt = 0;
 
   c->gate = asp_gate_new( gate_say, c );
@@ -452,89 +444,20 @@ AspCore *asp_core_open( AspStore *s, AspTank *t, const AspCoreCfg *cfg, char *er
 
 /* --- level moves and the window --- */
 
-/* the chip model (nut, firm; see "Moves rule" in docs/DESIGN-NOTES.md). The tank is chips of one tick. The core keeps a window of
-   them in memory: the front one read ahead, the back one under (or just behind) the record head, which is `latency`
-   behind the playback head. Each tick reads one chip at the front and writes one at the back, on separate
-   forward-only handles: no seeks but each handle's own wrap, no other tank access. Every job and the live feed of
-   the open take edit the chips here. The live feed adds to the chip under the record head; a move adds to the chip
-   the output is about to play (the front: read, update, gain, play), in any order among moves, so the sum is right
-   in the end and an insert is heard within a tick. A normal move waits for the output to reach its take's first
-   chip (it comes in at the next pass, nut: not mid-song), then is heard at once; NOW (!) begins on the chip being
-   played. The record head stamps the iteration on the chips it enters. A chip is written once the record head is a
-   tick past its end (a pre-roll can still reach back into it). A kill loses the edits in chips not yet written: the
-   store's list of moves says how many chips each had written, and a resume redoes the rest. Frames are counted from
-   the tick the loop began (rel * ASP_TICK); a chip is lap * chips + k, so a lap is a run of chips and the window
-   never mistakes one lap for the next (the loop must be longer than the window). */
-
-static int64_t fdiv_( int64_t a, int64_t b )
-  {
-  int64_t q = a / b;
-  return a % b < 0 ? q - 1 : q;
-  }
-
-/* the remainder that goes with fdiv_: never negative */
-static int64_t fmod_( int64_t a, int64_t b )
-  {
-  int64_t r = a % b;
-  return r < 0 ? r + b : r;
-  }
-
-/* the frames in loop chip k (the last one of the loop may be short) */
-static int chip_frames( const AspCore *c, int64_t k )
-  {
-  return k == c->chips - 1 ? (int)( c->size - k * ASP_TICK ) : ASP_TICK;
-  }
-
-/* the chip (lap * chips + k) that holds frame F */
-static int64_t chip_of( const AspCore *c, int64_t F )
-  {
-  int64_t lap = fdiv_( F, c->size );
-  return lap * c->chips + ( F - lap * c->size ) / ASP_TICK;
-  }
-
-/* the first frame of chip a */
-static int64_t chip_start( const AspCore *c, int64_t a )
-  {
-  int64_t lap = fdiv_( a, c->chips );
-  return lap * c->size + ( a - lap * c->chips ) * ASP_TICK;
-  }
-
-/* the frame just past chip a */
-static int64_t chip_end( const AspCore *c, int64_t a )
-  {
-  return chip_start( c, a ) + chip_frames( c, fmod_( a, c->chips ) );
-  }
-
-/* the loop must be longer than the window, or a chip would be held twice */
-static int win_fits( const AspCore *c, int64_t latency )
-  {
-  return c->size >= latency + 4 * ASP_TICK;
-  }
-
-/* chip a, if the window holds it, else NULL */
-static WChip *win_get( AspCore *c, int64_t a )
-  {
-  if( ! c->win_on || a < c->wa0 || a >= c->wa1 )
-    return NULL;
-  WChip *w = c->win + fmod_( a, c->wcap );
-  return w->a == a ? w : NULL;
-  }
-
-/* the frames at F (counted from the loop's start) in the window: the mix there and how many frames of that chip are
-   left, or NULL */
-static int64_t *win_at( AspCore *c, int64_t F, int64_t *room, WChip **wc )
-  {
-  int64_t a = chip_of( c, F );
-  WChip *w = win_get( c, a );
-  if( ! w )
-    return NULL;
-  int64_t off = F - chip_start( c, a );
-  if( room )
-    *room = chip_frames( c, fmod_( a, c->chips ) ) - off;
-  if( wc )
-    *wc = w;
-  return w->mix + 2 * off;
-  }
+/* the chip model (nut, firm; see "Moves rule" in docs/DESIGN-NOTES.md). The tank is chips of one tick. a5tick
+   (a5tick.h) keeps a window of them in memory: the front one read ahead, the back one under (or just behind) the
+   record head, which is `latency` behind the playback head. This file reads and writes the chips, and says what is
+   to be added. Each tick reads one chip at the front and writes one at the back, on separate forward-only handles:
+   no seeks but each handle's own wrap, no other tank access. Every job and the live feed of the open take edit the
+   chips here. The live feed adds to the chip under the record head; a move adds to the chip the output is about to
+   play (the front: read, update, gain, play), in any order among moves, so the sum is right in the end and an
+   insert is heard within a tick. A normal move waits for the output to reach its take's first chip (it comes in at
+   the next pass, nut: not mid-song), then is heard at once; NOW (!) begins on the chip being played. The record
+   head stamps the iteration on the chips it enters. A chip is written once the record head is a tick past its end
+   (a pre-roll can still reach back into it). A kill loses the edits in chips not yet written: the store's list of
+   moves says how many chips each had written, and a resume redoes the rest. Frames are counted from the tick the
+   loop began (rel * ASP_TICK); a chip is lap * chips + k, so a lap is a run of chips and the window never mistakes
+   one lap for the next (the loop must be longer than the window). */
 
 static void mv_row( AspCore *c, Move *m );
 static void mv_gone( AspCore *c, Move *m );
@@ -574,44 +497,53 @@ static void win_wrote( AspCore *c, int64_t a )
     }
   }
 
-/* read chip a from the tank into the window */
-static void win_read( AspCore *c, int64_t a )
+/* read the chip w stands for from the tank into it */
+static void win_read( AspCore *c, A5Chip *w )
   {
-  WChip *w = c->win + fmod_( a, c->wcap );
-  int rc = asp_tank_chip_read( c->tank, (uint32_t)fmod_( a, c->chips ), &w->h, w->mix );
+  int64_t k = a5tick_number( &c->tk, w->a );
+  AspChipHead h;
+  int rc = asp_tank_chip_read( c->tank, (uint32_t)k, &h, w->mix );
+
   if( rc ) /* a chip that will not read is silence (a5rebuild is for a corrupt loop) */
     {
     if( ! c->win_err )
       {
       c->win_err = 1;
-      logf_( c, "error", "{\"what\":\"chip not read\",\"chip\":%lld,\"rc\":%d}", (long long)fmod_( a, c->chips ), rc );
+      logf_( c, "error", "{\"what\":\"chip not read\",\"chip\":%lld,\"rc\":%d}", (long long)k, rc );
       }
-    memset( &w->h, 0, sizeof w->h );
+    memset( &h, 0, sizeof h );
     memset( w->mix, 0, sizeof w->mix );
     }
-  w->a = a;
+
+  w->iter = h.f.iter;
+  w->out_shift = h.f.out_shift;
+  w->flags = h.f.flags;
   }
 
-/* write chip a of the window to the tank, its header brought up to date */
-static void win_write( AspCore *c, int64_t a )
+/* write a chip of the window to the tank, its header brought up to date */
+static void win_write( AspCore *c, const A5Chip *w )
   {
-  WChip *w = win_get( c, a );
-  if( ! w )
-    return;
-  AspChipHead h = w->h;
-  h.f.pass = (uint64_t)fdiv_( a, c->chips );
+  int64_t k = a5tick_number( &c->tk, w->a );
+  AspChipHead h;
+
+  memset( &h, 0, sizeof h );
+  h.f.iter = w->iter;
+  h.f.out_shift = w->out_shift;
+  h.f.flags = w->flags;
+  h.f.pass = (uint64_t)a5tick_lap( &c->tk, w->a );
   h.f.seq = (uint64_t)asp_log_last( c->store );
-  h.f.peak = c->peak;
+  h.f.peak = c->tk.peak;
 
-  if( asp_tank_chip_write( c->tank, (uint32_t)fmod_( a, c->chips ), &h, w->mix ) )
-    logf_( c, "error", "{\"what\":\"chip not written\",\"chip\":%lld}", (long long)fmod_( a, c->chips ) );
-  win_wrote( c, a );
+  if( asp_tank_chip_write( c->tank, (uint32_t)k, &h, w->mix ) )
+    logf_( c, "error", "{\"what\":\"chip not written\",\"chip\":%lld}", (long long)k );
+  win_wrote( c, w->a );
   }
 
-/* the window is empty: it starts at the chip just behind the record head */
-static void win_build( AspCore *c, int64_t P )
+/* start the window, empty, with the record head at P. its memory is made again only if the round trip has changed it */
+static void win_open( AspCore *c, int64_t P )
   {
-  int cap = (int)( c->latency / ASP_TICK ) + 8;
+  int cap = a5tick_room( c->latency );
+
   if( cap != c->wcap )
     {
     free( c->win );
@@ -619,13 +551,8 @@ static void win_build( AspCore *c, int64_t P )
     c->wcap = cap;
     }
 
-  for( int i = 0; i < c->wcap; i++ )
-    c->win[i].a = INT64_MIN;
-
-  c->wa0 = c->wa1 = chip_of( c, P - ASP_TICK );
-  c->w_enter = chip_of( c, P );
-  c->v_enter = chip_of( c, P + c->latency );
-  c->win_on = 1;
+  a5tick_open( &c->tk, c->win, cap, c->latency, P );
+  c->v_enter = a5tick_playing( &c->tk );
   c->win_err = 0;
   }
 
@@ -633,110 +560,34 @@ static void win_build( AspCore *c, int64_t P )
    up to the last chip the next output tick touches */
 static void win_advance( AspCore *c, int64_t P )
   {
-  if( ! c->win_on )
-    win_build( c, P );
-  while( c->wa0 < c->wa1 && chip_end( c, c->wa0 ) <= P - ASP_TICK )
-    {
-    win_write( c, c->wa0 );
-    c->wa0++;
-    }
-  int64_t af = chip_of( c, P + c->latency + ASP_TICK - 1 );
-  while( c->wa1 <= af )
-    win_read( c, c->wa1++ );
-  c->w_P = P;
+  A5Chip *w;
+
+  if( ! c->tk.on )
+    win_open( c, P );
+  a5tick_begin( &c->tk, P );
+
+  while( ( w = a5tick_out( &c->tk ) ) )
+    win_write( c, w );
+  while( ( w = a5tick_in( &c->tk ) ) )
+    win_read( c, w );
   }
 
 /* resync, an edge drop or close: the whole window goes to the tank (the moves edit the front, ahead of the record
-   head), and is empty */
+   head, so the front chips too), and is empty */
 static void win_flush( AspCore *c )
   {
-  if( ! c->win_on )
-    return;
-  for( int64_t a = c->wa0; a < c->wa1; a++ )
-    win_write( c, a ); /* the front chips too: the moves have edited them already */
-  c->win_on = 0;
+  A5Chip *w;
+
+  while( ( w = a5tick_flush( &c->tk ) ) )
+    win_write( c, w );
   }
 
-/* the live feed of the open take: levels added at loop position p (counted on, it may pass the end of the loop) */
-static void win_level( AspCore *c, int64_t p, const int32_t *pcm, int64_t n, int ol, int orr, int nl, int nr )
+/* the list of adds is done, and begun again */
+static void adds_done( AspCore *c )
   {
-  int64_t d = fmod_( p - c->w_P, c->size );
-  if( d >= c->size - ASP_TICK )
-    d -= c->size; /* at most a tick behind the record head (a pre-roll), or ahead */
-  int64_t F = c->w_P + d;
-  while( n > 0 )
-    {
-    int64_t room;
-    int64_t *m = win_at( c, F, &room, NULL );
-    if( ! m )
-      {
-      logf_( c, "error", "{\"what\":\"feed outside the window\",\"at\":%lld}", (long long)F );
-      return;
-      }
-    int64_t k = n < room ? n : room;
-    asp_mix_level( pcm, k, m, ol, orr, nl, nr );
-    pcm += 2 * k;
-    F += k;
-    n -= k;
-    }
-  }
-
-/* the next output tick (frames from P + latency) out of the window; silence where it is not held */
-static void win_play( AspCore *c, int64_t P, int64_t *mix )
-  {
-  int64_t F = P + c->latency;
-  memset( mix, 0, sizeof( int64_t ) * 2 * ASP_TICK );
-  for( int64_t i = 0; i < ASP_TICK; )
-    {
-    int64_t room;
-    int64_t *m = win_at( c, F + i, &room, NULL );
-    if( ! m )
-      break;
-    int64_t k = ASP_TICK - i < room ? ASP_TICK - i : room;
-    memcpy( mix + 2 * i, m, sizeof( int64_t ) * 2 * k );
-    i += k;
-    }
-  }
-
-/* the loop's range (max - min over both channels) on every chip the next output tick touches: the gain lookahead. A
-   chip is looked at whole, so the slope may start up to one chip early (safe), and a clip never reaches the output
-   unannounced */
-static uint64_t win_look( AspCore *c, int64_t P )
-  {
-  int64_t F = P + c->latency, lo = 0, hi = 0, end = F + ASP_TICK;
-  while( F < end )
-    {
-    int64_t a = chip_of( c, F );
-    WChip *w = win_get( c, a );
-    int64_t cs = chip_start( c, a ), n = chip_frames( c, fmod_( a, c->chips ) );
-    if( w )
-      for( int64_t i = 0; i < 2 * n; i++ )
-        {
-        int64_t v = w->mix[i];
-        if( v < lo )
-          lo = v;
-        else if( v > hi )
-          hi = v;
-        }
-    F = cs + n;
-    }
-  return (uint64_t)( hi - lo );
-  }
-
-/* the gain the tick was played at goes on the chips it touched */
-static void win_stamp( AspCore *c, int64_t P )
-  {
-  int64_t F = P + c->latency;
-  for( int64_t i = 0; i < ASP_TICK; )
-    {
-    int64_t room;
-    WChip *w;
-    int64_t *m = win_at( c, F + i, &room, &w );
-    if( ! m )
-      break;
-    w->h.f.out_shift = c->out_shift;
-    i += room;
-    }
+  if( a5tick_add( &c->tk, c->add, c->nadd ) )
+    logf_( c, "error", "{\"what\":\"add outside the window\"}" );
+  c->nadd = 0;
   }
 
 /* --- the moves --- */
@@ -782,7 +633,7 @@ static Move *mv_add( AspCore *c, int64_t id, int64_t pos0, AspPlace from, int os
   m->osrc = osrc;
   m->nsrc = nsrc;
   snprintf( m->st, sizeof m->st, "%s", st );
-  m->fc = fmod_( pos0, c->size ) / ASP_TICK;
+  m->fc = ( ( pos0 % c->size + c->size ) % c->size ) / ASP_TICK;
 
   return m;
   }
@@ -848,11 +699,10 @@ static void mv_give_up( AspCore *c )
     }
   }
 
-/* chip a, which is in the window, is visited by the move: its share goes into the chip */
-static void mv_visit( AspCore *c, Move *m, int64_t a, int64_t *cost )
+/* chip a, which is in the window, is visited by the move: its share goes on the list of adds */
+static void mv_visit( AspCore *c, Move *m, int64_t a )
   {
-  WChip *w = win_get( c, a );
-  int64_t k = fmod_( a, c->chips );
+  int64_t k = a5tick_number( &c->tk, a );
   int r = 0;
 
   if( ! m->started ) /* it begins now: from here it is listed until done */
@@ -867,14 +717,25 @@ static void mv_visit( AspCore *c, Move *m, int64_t a, int64_t *cost )
       mv_row( c, m );
     }
 
-  if( ! w )
+  if( ! a5tick_chip( &c->tk, a ) )
     r = -1;
   else if( asp_job_wants( m->job, c->size, (uint32_t)k ) )
-    r = asp_job_chip( m->job, c->size, (uint32_t)k, w->mix, cost );
+    {
+    if( c->nadd == A5T_ADDS )
+      adds_done( c );
+    A5Add *d = c->add + c->nadd;
+    r = asp_job_cell( m->job, c->size, (uint32_t)k, c->addpcm[c->nadd], 2 * ASP_TICK, d, NULL );
+    if( r >= 0 && d->n > 0 )
+      {
+      d->at += a5tick_start( &c->tk, a );
+      c->nadd++;
+      }
+    }
+
   if( m->nw == m->n )
     m->vfirst = a;
   m->n++;
-  m->nk = ( k + 1 ) % c->chips;
+  m->nk = ( k + 1 ) % c->tk.chips;
 
   if( r < 0 )
     {
@@ -905,12 +766,10 @@ static int mv_may_begin( const AspCore *c, const Move *m, int64_t a, int64_t k, 
 /* the moves visit the chips the next output tick plays (the front of the window, before they are played, so an
    insert is heard at once); the record head stamps the chips it enters with the iteration. a move that has begun
    goes on with the next chip in the head's order, so a resume can replay it */
-static void win_enter( AspCore *c, int64_t P )
+static void win_enter( AspCore *c )
   {
-  if( ! c->win_on )
-    return;
   /* the chips the next output tick plays */
-  int64_t acur = chip_of( c, P + c->latency ), ahi = chip_of( c, P + c->latency + ASP_TICK - 1 ), cost = 0;
+  int64_t acur = a5tick_playing( &c->tk ), ahi = a5tick_front( &c->tk );
 
   mv_give_up( c );
   for( int i = c->nmv - 1; i >= 0; i-- ) /* a move opened and found to have nothing (more) to do */
@@ -928,30 +787,24 @@ static void win_enter( AspCore *c, int64_t P )
     if( c->mv[i].started && ! c->mv[i].fin && ( c->mv[i].now || c->drain ) )
       imm_run++;
 
-  /* the record head enters chips: they take this iteration */
-  for( int64_t r = chip_of( c, P + ASP_TICK - 1 ); c->w_enter <= r; c->w_enter++ )
-    {
-    WChip *w = win_get( c, c->w_enter );
-    if( w )
-      w->h.f.iter = c->iter;
-    }
+  a5tick_enter( &c->tk, c->iter );
 
   if( acur < c->v_enter ) /* NOW on a chip already visited: it begins on the chip being played */
     for( int i = 0; i < c->nmv; i++ )
       {
       Move *m = c->mv + i;
       if( m->started || ! ( m->now || c->drain ) ||
-          ! mv_may_begin( c, m, acur, fmod_( acur, c->chips ), acur, imm_run ) || ! mv_open( c, m ) )
+          ! mv_may_begin( c, m, acur, a5tick_number( &c->tk, acur ), acur, imm_run ) || ! mv_open( c, m ) )
         continue;
       if( asp_job_cells_left( m->job, c->size ) <= 0 )
         continue; /* nothing to do: it goes at the next tick */
-      mv_visit( c, m, acur, &cost );
+      mv_visit( c, m, acur );
       imm_run++;
       }
 
   while( c->v_enter <= ahi )
     {
-    int64_t a = c->v_enter++, k = fmod_( a, c->chips );
+    int64_t a = c->v_enter++, k = a5tick_number( &c->tk, a );
     for( int pass = 0; pass < 2; pass++ ) /* normal moves first, then the immediate */
       for( int i = 0; i < c->nmv; i++ )
         {
@@ -965,9 +818,11 @@ static void win_enter( AspCore *c, int64_t P )
           continue;
         if( ! m->started && imm )
           imm_run++;
-        mv_visit( c, m, a, &cost );
+        mv_visit( c, m, a );
         }
     }
+
+  adds_done( c );
   }
 
 /* closing: every move runs as NOW until none is left */
@@ -979,9 +834,10 @@ void asp_core_drain( AspCore *c )
 /* forget the peak: the next lookahead finds the gain the loop needs now */
 void asp_core_gainreset( AspCore *c )
   {
-  c->peak = 0;
-  } /* the next lookahead finds the gain the loop needs now */
+  c->tk.peak = 0;
+  }
 
+/* the whole window goes to the tank */
 void asp_core_flush( AspCore *c )
   {
   win_flush( c );
@@ -1524,11 +1380,19 @@ void asp_core_automix( AspCore *c, int mode, int n, int each )
 
 /* --- takes --- */
 
-/* put frames of the open take into the loop, at the given level on both sides */
-static void take_feed( AspCore *c, const int32_t *pcm, int64_t n, int lev )
+/* the next frames of the open take go into the loop as they come: as recorded, or if one channel was chosen, that one in the
+   middle */
+static void take_feed( AspCore *c, const int32_t *pcm, int64_t n )
   {
-  if( c->t_feed && n > 0 )
-    win_level( c, c->t_sec * RATE + c->t_frames, pcm, n, ASP_LEV_OFF, ASP_LEV_OFF, lev, lev );
+  int lev = c->t_fix >= 0 ? c->cfg.mono_lev : 0, l = c->t_fix >= 0 ? c->t_fix : 0, r = c->t_fix >= 0 ? c->t_fix : 1;
+  A5Add d = { .at = a5tick_near( &c->tk, c->t_sec * RATE + c->t_frames ), .n = n, .pcm = pcm, .ch = 2 };
+
+  if( ! c->t_feed || n <= 0 )
+    return;
+  d.from = ( A5View ){ { l, r }, { ASP_LEV_OFF, ASP_LEV_OFF } };
+  d.to = ( A5View ){ { l, r }, { lev, lev } };
+  if( a5tick_add( &c->tk, &d, 1 ) )
+    logf_( c, "error", "{\"what\":\"feed outside the window\",\"at\":%lld}", (long long)d.at );
   }
 
 /* frames of a take, from its start, counted so that frame 0 is the start of its second of the loop */
@@ -1538,20 +1402,7 @@ static int take_put( AspCore *c, const int32_t *pcm, int64_t n )
   asp_pk_add( &c->pk, pcm, n, c->t_frames, c->t_fix );
   int rc = asp_tw_put( c->enc, pcm, (unsigned)n ); /* both channels, as they came: what was heard is kept */
   lap( c, "take_write", &t0 );
-  if( c->t_fix >= 0 ) /* one channel, put in the middle as it comes: no stereo, no conversion */
-    {
-    int32_t d[2 * 4096];
-    for( int64_t i = 0; i < n && c->t_feed; i += 4096 )
-      {
-      int64_t k = n - i < 4096 ? n - i : 4096;
-      for( int64_t j = 0; j < k; j++ )
-        d[2 * j] = d[2 * j + 1] = pcm[2 * ( i + j ) + c->t_fix];
-      win_level( c, c->t_sec * RATE + c->t_frames + i, d, k, ASP_LEV_OFF, ASP_LEV_OFF, c->cfg.mono_lev,
-                 c->cfg.mono_lev );
-      }
-    }
-  else
-    take_feed( c, pcm, n, 0 );
+  take_feed( c, pcm, n );
   c->t_frames += n;
   return rc;
   }
@@ -1764,7 +1615,7 @@ static void sync_tick( AspCore *c, const int32_t *in, int32_t *out )
     {
     int r = asp_sync_in( c->sync, c->sync_in );
     const AspSyncResult *res = asp_sync_result( c->sync );
-    if( r == 1 && ! win_fits( c, res->frames ) )
+    if( r == 1 && ! a5tick_fits( c->size, res->frames ) )
       {
       logf_( c, "sync_failed", "{\"what\":\"the loop is too short for the round trip\",\"frames\":%lld}",
              (long long)res->frames );
@@ -1850,13 +1701,13 @@ static void play_tick( AspCore *c, const int32_t *in, int32_t *out )
       ++c->iter;
     if( c->busy & BUSY_TOP ) /* an empty pass is not logged */
       logf_( c, "top", "{\"iter\":%llu,\"peak\":%llu,\"take\":%d,\"load\":%.0f,\"moves\":%d}",
-             (unsigned long long)c->iter, (unsigned long long)c->peak, track, c->load_max, c->nmv );
+             (unsigned long long)c->iter, (unsigned long long)c->tk.peak, track, c->load_max, c->nmv );
     c->busy &= ~BUSY_TOP;
     c->load_max = 0;
     c->newt = track;
     lap( c, "top", &t0 );
     }
-  win_enter( c, rel * ASP_TICK );
+  win_enter( c );
   lap( c, "moves", &t0 );
 
   if( c->live && c->tick > c->hush && scan < ASP_TICK )
@@ -1879,7 +1730,7 @@ static void play_tick( AspCore *c, const int32_t *in, int32_t *out )
 
     /* the loop goes out ahead of the recording by the round trip, so what is played against it lands back in place */
     {
-    int64_t outpos = ( recpos + c->latency ) % c->size, mix[2 * ASP_TICK];
+    int64_t outpos = ( recpos + c->latency ) % c->size;
     c->outpos = outpos;
     if( outpos < ASP_TICK )
       {
@@ -1889,14 +1740,7 @@ static void play_tick( AspCore *c, const int32_t *in, int32_t *out )
       c->busy &= ~BUSY_WRAP;
       }
     lap( c, "wrap", &t0 );
-      {
-      uint64_t look = win_look( c, rel * ASP_TICK );
-      if( look > c->peak )
-        c->peak = look;
-      } /* clip: the gain comes down over this tick, before the loud chip is played */
-    win_play( c, rel * ASP_TICK, mix );
-    c->peak = asp_mix_out( c->peak, out, ASP_TICK, mix, &c->out_shift );
-    win_stamp( c, rel * ASP_TICK );
+    a5tick_play( &c->tk, out );
     lap( c, "tank", &t0 );
     }
   memcpy( c->prev, c->cur, sizeof c->prev );
@@ -2041,7 +1885,7 @@ void asp_core_status( const AspCore *c, AspCoreStatus *st )
   st->take_frames = c->t_frames;
 
   st->load = c->load;
-  st->gain_shift = c->out_shift;
+  st->gain_shift = c->tk.out_shift;
   st->sync_shift = c->sync ? asp_sync_level( c->sync ) : 0;
   st->loop_takes = in;
   st->jobs = c->nmv;
@@ -2055,7 +1899,7 @@ void asp_core_status( const AspCore *c, AspCoreStatus *st )
 
   st->log_seq = asp_log_last( c->store );
   st->loop_frames = c->size;
-  st->peak = (int64_t)c->peak;
+  st->peak = (int64_t)c->tk.peak;
   }
 
 /* revert the store to log point seq (safe mode only) and queue the moves that bring the loop along */

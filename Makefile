@@ -40,7 +40,7 @@ CODEC_DEP    =
 CODEC_LIBS   = -lm
 endif
 
-LIBOBJ = build/codec_$(CODEC).o build/aspjson.o build/aspdir.o build/takefile.o build/keeper.o build/flacio.o build/sha256.o build/aspstore.o build/asptank.o build/aspchip.o build/aspengine.o build/clicklib.o build/gate.o build/gatesim.o build/sync.o build/settings.o build/aspcore.o build/asppeaks.o
+LIBOBJ = build/codec_$(CODEC).o build/aspjson.o build/aspdir.o build/takefile.o build/keeper.o build/flacio.o build/sha256.o build/aspstore.o build/a5tick.o build/asptank.o build/aspchip.o build/aspengine.o build/clicklib.o build/gate.o build/gatesim.o build/sync.o build/settings.o build/aspcore.o build/asppeaks.o
 # the library: everything a host needs, no main, no sockets, no audio device. see include/aspace.h
 build/libaspace.a: $(LIBOBJ)
 	@mkdir -p build
@@ -126,6 +126,9 @@ build/sync.o: src/sync.c
 build/aspchip.o: src/aspchip.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(INC) -c -o $@ $<
+build/a5tick.o: src/a5tick.c
+	@mkdir -p build
+	$(CC) $(CFLAGS) $(INC) -c -o $@ $<
 build/asptank.o: src/asptank.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(INC) -c -o $@ $<
@@ -165,9 +168,9 @@ bin/test_tank: tests/test_tank.c $(LIBOBJ) $(SQL_OBJ)
 	@mkdir -p bin
 	$(CC) $(CFLAGS) $(INC) -o $@ $< $(LIBOBJ) $(SQL_OBJ) $(FLAC_LIBS) $(SQL_LIBS)
 
-bin/test_tick: tests/test_tick.c build/asptank.o build/aspchip.o
+bin/test_tick: tests/test_tick.c build/a5tick.o
 	@mkdir -p bin
-	$(CC) $(CFLAGS) $(INC) -o $@ tests/test_tick.c build/asptank.o build/aspchip.o -lm
+	$(CC) $(CFLAGS) $(INC) -o $@ tests/test_tick.c build/a5tick.o -lm
 
 bin/test_sync: tests/test_sync.c build/sync.o
 	@mkdir -p bin
@@ -257,7 +260,7 @@ bin/test_gate: tests/test_gate.c build/gate.o
 UNIT = test_helpers test_chip test_codec test_takefile test_keeper test_job test_faults test_golden test_mixparse test_gate test_mix \
        test_store test_tank test_tick test_sync test_core
 ENDS = test_cal.sh test_runner.sh test_sdl.sh test_recover.sh test_start.sh test_export.sh test_import.sh test_web.sh \
-       test_click.sh test_embed.sh test_rebuild.sh test_ur22c.py
+       test_click.sh test_embed.sh test_pure.sh test_rebuild.sh test_ur22c.py
 test: all $(UNIT:%=bin/%)
 	tests/run.sh $(ENDS:%=tests/%) $(UNIT:%=bin/%)
 

@@ -52,6 +52,11 @@ AspJob *asp_job_take( AspStore *s, int64_t take_id, int64_t lo, int64_t hi, AspP
    (streaming forward to a tick not met yet costs the ticks before it; a seek to one met before costs nothing) */
 int asp_job_chip( AspJob *j, int64_t loop, uint32_t k, int64_t *mix, int64_t *cost );
 
+/* the same visit, not done but described: the frames of the take are read into pcm (room samples: ASP_TICK times the take's
+   channels is always enough), and add says what is to be done with them. add->at is counted from the chip's first frame, and
+   add->n is 0 if the chip has nothing to take. the visit counts as made */
+int asp_job_cell( AspJob *j, int64_t loop, uint32_t k, int32_t *pcm, int64_t room, A5Add *add, int64_t *cost );
+
 // 1 if chip k still has a lap of this job to take
 int asp_job_wants( AspJob *j, int64_t loop, uint32_t k );
 

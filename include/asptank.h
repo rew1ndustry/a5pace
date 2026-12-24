@@ -5,12 +5,8 @@
 #ifndef ASPTANK_H
 #define ASPTANK_H
 #include <stdint.h>
+#include "a5tick.h"
 #include "aspchip.h"
-
-#define ASP_TICK 9600 /* frames in a tick: 1/5 s at 48 kHz */
-#define ASP_LEV_OFF 99 /* the channel is not in the loop */
-#define ASP_LEV_MIN ( -8 )
-#define ASP_LEV_MAX 31
 
 typedef struct AspTank AspTank;
 
@@ -67,17 +63,4 @@ int asp_tank_get( AspTank *t, int64_t pos, int64_t n, int64_t *mix );
 
 // zero every chip, and the peak
 int asp_tank_clear( AspTank *t );
-
-/* a take's level is a right shift (0 as recorded, 1 half, -1 double) or ASP_LEV_OFF.
-   moving a take from one level to another adds the difference, so insert, remove and a
-   change of level are one operation, and exact. */
-int64_t asp_level( int64_t x, int lev );
-
-// change the level of stereo frames already in a mix
-void asp_mix_level( const int32_t *pcm, int64_t n, int64_t *mix, int ol, int orr, int nl, int nr );
-
-/* one tick of the loop to output pcm; returns the new peak (peak to peak) */
-/* shift: how far the last tick was brought down to fit (kept between calls). when it changes, this tick fades from
-   the old scale to the new one, so the change is never a step. */
-uint64_t asp_mix_out( uint64_t peak, int32_t *pcm, int64_t n, const int64_t *mix, int *shift );
 #endif
