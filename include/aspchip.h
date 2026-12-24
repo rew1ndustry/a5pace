@@ -1,4 +1,4 @@
-/* aspchip: the header of one chip of the loop (chip model, see CLAUDE.md "Moves rule").
+/* aspchip: the header of one chip of the loop (chip model, see "Moves rule" in docs/DESIGN-NOTES.md).
    A chip is one tick of the loop: a 128 byte header then its frames of two s64 (L then R), all little endian.
    The tank is chips back to back: no tank header, no loop file header. Every chip is complete in itself.
 

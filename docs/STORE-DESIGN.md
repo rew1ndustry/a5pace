@@ -1,6 +1,6 @@
 # Takes: one codec module, streamed, never whole
 
-Draft for discussion, 2026-10-28 (revised after the first round: no hash, own header, N channels, codec chosen at build time). Nothing here is built. The numbers are measured (test programs in the session scratchpad, libFLAC from `~/arb/flac`, a real 27.6 s take from `Desktop/transylvanianLullaby`).
+Draft for discussion, 2026-10-28 (revised after the first round: no hash, own header, N channels, codec chosen at build time). Since built: see "Order of work" at the end for what is done and what is not. The numbers are measured (test programs in the session scratchpad, libFLAC from `~/arb/flac`, a real 27.6 s take from `Desktop/transylvanianLullaby`).
 
 ## What astream already does (the score everything should follow)
 

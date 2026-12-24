@@ -10,10 +10,13 @@ Build on the board if you like (about 25 minutes, mostly SQLite and libFLAC), or
 
 ```
 a5pace new /mnt/disk/session NAME 20
-a5pace run --live --tank /dev/shm/loop.d64 /mnt/disk/session   # (a5card does this with the card; --tank puts the loop in ram)
+a5rebuild /mnt/disk/session --tank /dev/shm/loop.d64
+a5pace run --live --tank /dev/shm/loop.d64 /mnt/disk/session
 ```
 
-Keep the session on the fastest storage there is (a SATA drive is best); keep the loop file (`--tank`) in RAM. The loop is a cache and is rebuilt from the takes when it is not there.
+`a5card` does the last step with the card. Keep the session on the fastest storage there is (a SATA drive is best), and the loop file (`--tank`) in RAM.
+
+The loop is a cache, but a5pace does not make it again by itself. Run the `a5rebuild` line again after every reboot: it makes the loop from the takes.
 
 ## What a tick costs (200 ms of audio), on the A8
 

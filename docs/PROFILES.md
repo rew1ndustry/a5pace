@@ -37,5 +37,5 @@ The sync keys apply at the next start; the gate keys, mono and automix are in fo
 ## Running on a board with an SD card (stability first)
 
 - Every tick's processing time is measured: `STATE` has `tick_ms_avg`, `tick_ms_max` and `slow_ticks`; a tick over 100 ms (half the tick) is logged as `shell_slow_tick`. This is how to see what the storage does to you.
-- `a5pace run --tank /dev/shm/loop.d64` keeps the loop file in RAM: it is only a cache, rebuilt from the store when it is missing, so nothing is lost and the SD card is spared the loop's constant rewriting.
+- `a5pace run --tank /dev/shm/loop.d64` keeps the loop file in RAM: it is only a cache, so nothing is lost and the SD card is spared the loop's constant rewriting. After a reboot the file is gone and a5pace will not start until `a5rebuild DIR --tank /dev/shm/loop.d64` has made it again from the store.
 - `A5CARD_BUFFER_MS` sets the ALSA buffer; do not go under about 600 ms (three ticks) on slow storage.

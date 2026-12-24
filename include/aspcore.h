@@ -32,7 +32,7 @@ typedef struct
   int    live;                 /* record takes (default 1); 0 starts safe */
   int    feed;                 /* put each take into the loop as it is recorded (default 1) */
   int    mono_detect;          /* record a take from one channel (or two identical ones) as mono (default 1) */
-  int    mono_lev;             /* where a mono take sits: level shift on both channels, 1 = centre (default 1) */
+  int    mono_lev;             /* where a mono take sits: level shift on both channels, a right shift in bits (default 0) */
   AspAutomix automix;
   double budget;               /* fraction of a tick (0 = 0.8) after which no level move that has not begun is started; one that has begun always finishes */
   int64_t declared_latency;    /* frames, > 0: the round trip is declared, not measured; no sync tone, play from the first tick */
@@ -57,7 +57,7 @@ typedef struct
 
 void     asp_core_defaults( AspCoreCfg *c );
 AspCore *asp_core_open( AspStore *s, AspTank *t, const AspCoreCfg *c, char *err, int errn );
-int      asp_core_close( AspCore *c );             /* ends a take in progress, clears the tank's dirty flag */
+int      asp_core_close( AspCore *c );             /* ends a take in progress; moves not finished stay listed in the store, and the next open goes on with them */
 int      asp_core_tick( AspCore *c, const int32_t *in, int32_t *out );
 void     asp_core_status( const AspCore *c, AspCoreStatus *st );
 
@@ -66,8 +66,9 @@ void     asp_core_safe( AspCore *c, int on );      /* SAFE: no takes are recorde
 void     asp_core_resync( AspCore *c );            /* SYNC: hunt the round trip again */
 void     asp_core_edge( AspCore *c, int starve, int64_t frames );   /* the edge dropped or starved samples */
 void     asp_core_gate( AspCore *c, double gate_db, double ring_db );
-/* go back to how things were at a log point: only while safe. appends a revert event, rebuilds the loop from the
-   store (which takes a moment: an edge that is not read meanwhile will report a drop). returns the revert's seq */
+/* go back to how things were at a log point: only while safe. appends a revert event and queues a move for
+   each take that differs; the loop is never rebuilt, and moves already queued are left alone. returns the revert's seq,
+   -1 if not safe */
 int64_t  asp_core_revert( AspCore *c, int64_t seq );
 /* a setup: the gate, ring, lowcut, strict, mono and automix keys of a settings text (settings.h), applied now and kept in
    the store as the state of take 0 (so a revert restores them). profile is the name it came from, for the list */

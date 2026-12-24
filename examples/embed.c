@@ -16,12 +16,13 @@ int main( int argc, char **argv )
   const char *dir = argv[1];
   int secs = argc > 2 ? atoi( argv[2] ) : 3;
   char err[ASP_ERR], tp[1100];
-  snprintf( tp, sizeof tp, "%s/loop.d64", dir );
+  snprintf( tp, sizeof tp, "%s/cache/loop.d64", dir );
   struct stat st;
+  /* the descriptor's "loop" is the length in frames (here 10 s): a5pace and the tools read it, so they can open the space too */
   int fresh = stat( dir, &st ) != 0;
-  AspStore *s = fresh ? asp_create( dir, "{\"name\":\"embed\"}", err ) : asp_open( dir, 0, err );
+  AspStore *s = fresh ? asp_create( dir, "{\"name\":\"embed\",\"loop\":480000}", err ) : asp_open( dir, 0, err );
   if( ! s ) { fprintf( stderr, "embed: %s\n", err ); return 1; }
-  AspTank *t = fresh ? asp_tank_create( tp, 48000 * 10, 48000, err, sizeof err ) : asp_tank_open( tp, err, sizeof err );
+  AspTank *t = fresh ? asp_tank_create( tp, 480000, 48000, err, sizeof err ) : asp_tank_open( tp, err, sizeof err );
   if( ! t ) { fprintf( stderr, "embed: %s\n", err ); return 1; }
   if( fresh ) asp_tank_bind( t, asp_session_id( s ) );
   AspCoreCfg cfg; asp_core_defaults( &cfg );

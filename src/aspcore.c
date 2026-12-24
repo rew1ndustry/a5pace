@@ -443,7 +443,7 @@ AspCore *asp_core_open( AspStore *s, AspTank *t, const AspCoreCfg *cfg, char *er
 
 /* --- level moves and the window --- */
 
-/* the chip model (nut, firm; see CLAUDE.md "Moves rule"). The tank is chips of one tick. The core keeps a window of
+/* the chip model (nut, firm; see "Moves rule" in docs/DESIGN-NOTES.md). The tank is chips of one tick. The core keeps a window of
    them in memory: the front one read ahead, the back one under (or just behind) the record head, which is `latency`
    behind the playback head. Each tick reads one chip at the front and writes one at the back, on separate
    forward-only handles: no seeks but each handle's own wrap, no other tank access. Every job and the live feed of

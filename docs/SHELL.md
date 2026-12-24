@@ -1,12 +1,13 @@
 # Running aspace: the runner, the shell, and the backend
 
 ```
-a5pace new DIR NAME SECONDS          make a session (a later create tool will build one from bpm, time
-                                     signature and bars, with a metronome track made from samples)
-a5pace run [options] DIR             run it
-a5hell DIR                            terminal window on a running aspace: the map of the loop, meters, a few keys (docs/A5HELL-GUIDE.md)
-a5control DIR [COMMAND...]              one command to a running aspace; no command prints the status line
+a5pace new DIR NAME SECONDS    make a session (a5create does more)
+a5pace run [options] DIR       run it
+a5hell DIR                     the terminal shell
+a5control DIR [COMMAND...]     one command; none prints the status
 ```
+
+See docs/CREATE.md for `a5create` and docs/A5HELL-GUIDE.md for `a5hell`.
 
 `a5pace run` has two edges:
 
@@ -30,7 +31,7 @@ The control port is TCP on 127.0.0.1 (TCP_NODELAY), its number in `DIR/ctl`. Eve
 | `HISTORY [n]` | the moments the loop changed, newest first: each a place to return to, with how many takes were in the loop after it |
 | `UNDO TAKE\|ITER [NOW]`, `RESTORE seq [NOW]`, `LASTMIX [NOW]` | undo the last take / iteration; put the mix back as at a log point; toggle the most recent take (keep mode). changes trail the head unless NOW |
 | `REVERT TAKE iter off` | go back to how the loop was just after the take with that iteration and offset (needs SAFE) |
-| `REVERT seq` | go back to a log point (only while SAFE); the loop is rebuilt from the store |
+| `REVERT seq` | go back to a log point (only while SAFE); every take that differs is moved to where it was then |
 | `EDGE drop\|starve N` | the edge reports lost samples: the take in progress is marked damaged and the hunt restarts |
 | `EVENT edge_x {json}` | an edge or shell tells the log something (a latency report) |
 | `CLICK ADD iter file style l r IN\|KEEP`, `CLICK CLEAR` | a5click's way into a running space (the take is under tmp/) |
@@ -38,7 +39,7 @@ The control port is TCP on 127.0.0.1 (TCP_NODELAY), its number in `DIR/ctl`. Eve
 | `HELP` | this list of commands |
 | `QUIT` | close cleanly |
 
-A loop that was not closed cleanly (dirty flag in its header), is the wrong length, or is an asp4 file is rebuilt from the store on the next start.
+A run that was killed goes on where it stopped: the moves it had begun are listed in the session, and the next start finishes them. aspace never rebuilds the loop. If the loop file is missing, the wrong length or an old format, a5pace does not start, and says to run `a5rebuild` (docs/REBUILD.md).
 
 ## Starting a space, and the tape
 
@@ -75,7 +76,7 @@ Colours and thresholds: `~/.local/etc/a5hell.cfg` (`$A5HELL_CFG`; `make install`
 
 ## Mono
 
-A take is also mono when one channel's peak is 8 bits (48 dB) or more under the other's, whatever the gate heard. The gate learns nothing from digital silence (64 or more exact zeros in a row), so an input that delivers only zeros is not learnt, and never opens the gate, until real signal arrives. The first half second of that signal is what is learnt: a source that is exactly silent between notes (a digital or noise-gated feed) therefore has its first sound taken as the floor. The gate says which channels rang during a take. If one channel never did (or the two are identical) the take is stored as one channel and placed in the middle (a level shift of 1 on both outputs); with SWAP it goes hard left / right instead. While it is being recorded it is heard as stereo, and is replaced by the mono placement when it ends. `mono_detect` and `mono_lev` (default 0: a mono take goes in at no shift) are in the core's config.
+A take is also mono when one channel's peak is 8 bits (48 dB) or more under the other's, whatever the gate heard. The gate learns nothing from digital silence (64 or more exact zeros in a row), so an input that delivers only zeros is not learnt, and never opens the gate, until real signal arrives. The first half second of that signal is what is learnt: a source that is exactly silent between notes (a digital or noise-gated feed) therefore has its first sound taken as the floor. The gate says which channels rang during a take. If one channel never did (or the two are identical) the take is stored as one channel and placed in the middle (at the level shift `mono_lev` on both outputs); with SWAP it goes hard left / right instead. While it is being recorded it is heard as stereo, and is replaced by the mono placement when it ends. `mono_detect` and `mono_lev` (default 0: a mono take goes in at no shift) are in the core's config.
 
 ## What was not carried over from aspace.sh
 
@@ -103,4 +104,4 @@ The card is taken only if it is free; if anything holds it, `a5card` names it an
 
 ## Iterations only go up, and live/safe is remembered
 
-The iteration count only goes up, and only a take moves it: it moves on at the top of a pass if a take was in any tick of the iteration that has just ended (or is still open). Safe, restarts and resyncs do not move it. A run starts in the next empty iteration: the one after the newest recorded take (the generated 90000 series aside), or 1 in a new space. The store says so; the iteration count in the loop file's header is only a cache (it is lost when the loop is rebuilt) and is not read, so a restarted or rebuilt space never records into an old iteration. And a take is never written over: if the slot (iteration, second) exists, the next iteration is used. `a5pace run` starts live or safe as it was when it last ran (the log's newest `safe_on`, `safe_off` or `core_open`), safe if it never ran; `--live` / `--safe` override.
+The iteration count only goes up, and only a take moves it: it moves on at the top of a pass if a take was in any tick of the iteration that has just ended (or is still open). Safe, restarts and resyncs do not move it. A run starts in the next empty iteration: the one after the newest recorded take (the generated 90000 series aside), or 1 in a new space. The store says so; the iteration counts in the loop file's chips are not used for it (they are lost when `a5rebuild` makes the file again), so a restarted or repaired space never records into an old iteration. And a take is never written over: if the slot (iteration, second) exists, the next iteration is used. `a5pace run` starts live or safe as it was when it last ran (the log's newest `safe_on`, `safe_off` or `core_open`), safe if it never ran; `--live` / `--safe` override.

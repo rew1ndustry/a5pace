@@ -371,6 +371,7 @@ int main( int argc, char **argv )
   snprintf( a, sizeof a, "{\"restored\":%d,\"salvaged\":%d,\"lost\":%d,\"spares\":%d}", restored, salvaged, lost,
             spares );
 
+  int made = 0; /* the loop file was made new, at path */
   if( ! dry )
     {
     asp_log( s, "a5recover", "recovered", a, -1 );
@@ -379,12 +380,16 @@ int main( int argc, char **argv )
       snprintf( path, sizeof path, "%s/cache/loop.d64", dir );
       if( asp_rebuild_file( s, path, err, sizeof err ) )
         fprintf( stderr, "a5recover: the loop file was not rebuilt (%s): run a5rebuild\n", err );
+      else
+        made = 1;
       }
     }
 
-  printf( "%s: %d put back, %d saved from being recorded, %d lost, %d empty spares %s%s\n", dry ? "dry run" : "done",
-          restored, salvaged, lost, spares, dry ? "found" : "removed",
-          ( restored || salvaged ) && ! dry ? "; the loop will be rebuilt at the next start" : "" );
+  printf( "%s: %d put back, %d saved from being recorded, %d lost, %d empty spares %s\n", dry ? "dry run" : "done",
+          restored, salvaged, lost, spares, dry ? "found" : "removed" );
+  if( made )
+    printf( "the loop file was made new: %s\n", path );
+
   asp_close( s );
   return lost ? 1 : 0;
   }

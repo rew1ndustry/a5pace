@@ -51,13 +51,7 @@ Leave `a5droid.c` alone: it does not compile here, so it cannot be proved.
 - Three searches with `strstr` are left on purpose: the `lev` pair, whether a state has a `generated` key, and the word "learnt" in a gate message.
 - The test is `tests/test_helpers.c`.
 
-**3.4 Correct the docs.** Sonnet.
-
-- `SHELL.md`, `EDGE.md` and `aspcore.h` still describe a dirty flag or a rebuild.
-- `aspace.h` and `examples/embed.c` give `loop.d64` in the space, where a5pace keeps it in `cache/`.
-- `aspchip.h` and `aspcore.c` point to the "Moves rule" in `CLAUDE.md`, which is now in `DESIGN-NOTES.md`.
-- `a5recover` says the loop will be rebuilt at the next start. It has already done it. (`a5click` and `a5import` are corrected.)
-- Lay every Markdown file out to the rules in nut's own `CLAUDE.md`, and look at how it renders.
+**3.4 Correct the docs.** Done 2026-12-23. `tools/mdlayout.py FILE...` lays a Markdown file out to nut's rule and never changes a word; `--check` says what is not laid out. Run it on every Markdown file you change.
 
 **3.5** Done 2026-12-23: all branches merged into main, old local branches deleted.
 

@@ -55,6 +55,7 @@ for scene in recording handed_on_unplaced handed_on_placed; do
   else
     chk "$scene: put back as it was" "grep -q 'put back' $t/rec.out"
   fi
+  chk "$scene: it says the loop file is made, and where" "grep -q 'the loop file was made new: $d/cache/loop.d64' $t/rec.out && ! grep -q 'next start' $t/rec.out"
   chk "$scene: a second recover has nothing to do" "$B/a5recover $d | grep -q '0 put back, 0 saved'"
   # and it starts: a5recover made the loop new from the store with the take in it
   $B/a5pace run --live -S 7001 --fast $d 2> $t/err4 & pid=$!; wait_ctl $d; sleep 1

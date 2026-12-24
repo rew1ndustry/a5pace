@@ -35,7 +35,7 @@ The space must not be running. It looks at:
 - **empty spare files** made ahead of time by the keeper: removed (they are empty).
 - **rows whose file is missing or unfinished**: told, not mended.
 
-When it has put anything back it also makes the loop file new from the store (as `a5rebuild --tank` does), so the loop has those takes in. It logs a `recovered` event with the counts, and exits 0 when nothing was lost, 1 otherwise. Nothing of yours is deleted; the nearest thing is the loop file, which is made again from the store.
+When it has put anything back it also makes the loop file new from the store (as `a5rebuild --tank` does), so the loop has those takes in, and says where that file is. That is always `cache/loop.d64`: if you keep the loop somewhere else with `--tank FILE`, run `a5rebuild DIR --tank FILE` as well. It logs a `recovered` event with the counts, and exits 0 when nothing was lost, 1 otherwise. Nothing of yours is deleted; the nearest thing is the loop file, which is made again from the store.
 
 ## For tests
 

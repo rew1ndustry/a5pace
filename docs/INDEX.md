@@ -27,7 +27,7 @@ One line each. Written 2026-11-12 so that a later session need not scan the tree
 
 ## Tests (`make test`, about a minute, `timeout 500`; `make check-san` for memory faults)
 
-- C units: `test_helpers test_chip test_codec test_takefile test_store test_tank test_sync test_core test_job test_mix test_gate test_keeper test_mixparse test_faults test_golden` (golden: checksums of a fixed performance). `run.sh` runs them several at once. `tools/layout.sh` lays C files out and proves the compiled code is the same. Shell end to end: `test_runner test_start test_web test_sdl test_import test_click test_export test_recover test_rebuild test_cal`. `gate_diff`, `sync_diff` compare with asp4's numbers.
+- C units: `test_helpers test_chip test_codec test_takefile test_store test_tank test_sync test_core test_job test_mix test_gate test_keeper test_mixparse test_faults test_golden` (golden: checksums of a fixed performance). `run.sh` runs them several at once. `tools/layout.sh` lays C files out and proves the compiled code is the same; `tools/mdlayout.py` lays Markdown files out. Shell end to end: `test_runner test_start test_web test_sdl test_import test_click test_export test_recover test_rebuild test_cal`. `gate_diff`, `sync_diff` compare with asp4's numbers.
 
 ## Docs
 
