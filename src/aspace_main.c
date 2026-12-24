@@ -21,7 +21,7 @@
      --tape         keep the input as it came (flac, in DIR/tape/)
      --tape-loop    also the loop as it went out (heavy)
      -g DB -r DB    gate margin, ring
-     --automix SPEC (off | overlap N | swap [each])
+     --automix SPEC (loop | keep | overlap N | swap [each])
    the port is written to DIR/ctl as "PORT PID". logs go to stderr; stdout is audio in pipe mode.
 
    the model (aspcore.c has the detail):
@@ -249,9 +249,41 @@ static int cmd_profiles( int argc, char **argv )
 /* how to call it */
 static int usage( void )
   {
-  fprintf( stderr, "usage: a5pace new DIR NAME SECONDS [--profile NAME]\n       a5pace profiles | profiles show NAME | "
-                   "profiles install\n       a5pace run [-S LAT [--fast|--step]] [-C PORT] [--live|--safe] [-g DB] [-r "
-                   "DB] [--automix SPEC] DIR\n" );
+  fputs( "usage: a5pace new DIR NAME SECONDS [--profile NAME]\n"
+         "       a5pace profiles | profiles show NAME | profiles install\n"
+         "       a5pace run [options] DIR\n"
+         "\n"
+         "options for run:\n"
+         "  --live, --safe      record, or do not (default: as it was last time; safe at first)\n"
+         "  -C PORT             control port (default 0: any free one)\n"
+         "  -q                  say less on stderr\n"
+         "  --tank PATH         keep the loop file there (default DIR/cache/loop.d64)\n"
+         "  --moves N           level moves under way at once, 1 or more (default 64)\n"
+         "  --automix SPEC      loop, keep, \"overlap N\", swap or \"swap each\"\n"
+         "  --nofeed            store takes, but do not put them in the loop (for tests)\n"
+         "\n"
+         "setup and gate:\n"
+         "  --profile NAME      a named setup (see a5pace profiles)\n"
+         "  -g DB, -r DB        gate margin, ring\n"
+         "  --lowcut HZ         the gate ignores anything below this\n"
+         "  --strict            one band alone does not open the gate\n"
+         "\n"
+         "round trip and sync tone:\n"
+         "  --latency FRAMES    declare the round trip: no sync tone\n"
+         "  --sync-start N      first level, N bits down (default 8)\n"
+         "  --sync-loudest N    never less than N bits down (default 0)\n"
+         "  --sync-target N     wanted input peak, N bits below full scale (default 2)\n"
+         "  --sync-muted        what is heard has been muted already\n"
+         "\n"
+         "tape, in DIR/tape/:\n"
+         "  --tape              keep the input as it came\n"
+         "  --tape-loop         keep the loop as it went out (large files)\n"
+         "\n"
+         "simulated card:\n"
+         "  -S FRAMES           simulate a card with this round trip\n"
+         "  --fast              as fast as it will go\n"
+         "  --step              only on STEP n\n",
+         stderr );
   return 2;
   }
 

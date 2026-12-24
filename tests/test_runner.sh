@@ -4,6 +4,15 @@ set -e
 here=$(cd "$(dirname "$0")/.." && pwd)
 t=$(mktemp -d); d=$t/s; fail=0
 chk() { if ! eval "$2"; then echo "FAIL $1"; fail=1; fi; }
+
+# every option that run reads is in the usage message
+$here/bin/a5pace > $t/usage 2>&1 || true
+opts=$(sed -n '/^static int cmd_run/,/^  if( ! dir )/s/.*strcmp( argv\[i\], "\(-[^"]*\)" ).*/\1/p' $here/src/aspace_main.c)
+chk "the options were found in the source" "[ $(echo "$opts" | wc -l) -ge 20 ]"
+for o in $opts; do
+  chk "usage lists $o" "grep -qE -e '(^  |, )$o( |,|\$)' $t/usage"
+done
+
 $here/bin/a5pace new $d demo 6.25 > /dev/null
 $here/bin/a5pace run --live -q -S 7001 --fast $d 2> $t/err &
 pid=$!
