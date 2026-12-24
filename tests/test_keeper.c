@@ -36,6 +36,7 @@ int main( void )
   CHECK( have && ! strcmp( got1, p ) && access( p, F_OK ) == 0 );
   CHECK( asp_keeper_spare_get( k, got1, sizeof got1 ) == 0 );
   asp_keeper_stop( k );                                                /* stopping lets it finish: no crash, no leak of the queue */
+  asp_keeper_free( k );
 
   /* in a store: adopt returns at once, the row appears when the keeper has the file in its place and safe (on poll) */
   snprintf( p, sizeof p, "%s/s", dir );
@@ -76,6 +77,7 @@ int main( void )
   CHECK( asp_keeper_checkpoints( k ) >= 2 );
   asp_log( s, "t", "x", "{}", 99 );                                    /* the core's writes go on beside it */
   asp_keeper_stop( k );
+  asp_keeper_free( k );
   asp_close( s );
   { char cmd[400]; snprintf( cmd, sizeof cmd, "rm -rf %s", dir ); if( system( cmd ) ) {} }
   printf( fails ? "%d FAILED\n" : "all keeper tests passed\n", fails );

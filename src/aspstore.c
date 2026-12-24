@@ -723,7 +723,7 @@ int asp_fold( AspStore *s, int64_t upto, AspStateCb cb, void *user )
   int rc = fold_into( s, upto, &m, 0 );
   if( ! rc )
     {
-    qsort( m.e, m.n, sizeof *m.e, ent_cmp );
+    if( m.n ) qsort( m.e, m.n, sizeof *m.e, ent_cmp );
     for( int i = 0; i < m.n; i++ ) cb( m.e[i].id, m.e[i].state, user );
     }
   map_clear( &m );

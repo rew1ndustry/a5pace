@@ -199,8 +199,11 @@ int asp_keeper_done( AspKeeper *k, int64_t *tags, int max )
   int n;
   pthread_mutex_lock( &k->mu );
   n = k->ndone < max ? k->ndone : max;
-  memcpy( tags, k->done, n * sizeof *tags );
-  memmove( k->done, k->done + n, ( k->ndone - n ) * sizeof *tags );
+  if( n )
+    {
+    memcpy( tags, k->done, n * sizeof *tags );
+    memmove( k->done, k->done + n, ( k->ndone - n ) * sizeof *tags );
+    }
   k->ndone -= n;
   pthread_mutex_unlock( &k->mu );
   return n;

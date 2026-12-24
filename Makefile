@@ -4,7 +4,9 @@
 FLACDIR  ?= $(HOME)/arb/flac
 FLACLIB   = build/flac/src/libFLAC/libFLAC.a
 CFLAGS   ?= -O2 -Wall -Wextra
-INC       = -Iinclude -Isrc
+# the compiler notes which headers each target was made from (a .d file beside it), and make reads them at the end of this file:
+# header names need not be written in the rules
+INC       = -Iinclude -Isrc -MMD -MP -MT $@
 
 ifneq ($(FLACDIR),)
 FLAC_CFLAGS = -I$(FLACDIR)/include
@@ -45,7 +47,7 @@ build/libaspace.a: $(LIBOBJ)
 	ar rcs $@ $(LIBOBJ)
 lib: build/libaspace.a
 # a minimal host linked against the library alone: proves the library stands without the runner
-bin/embed: examples/embed.c build/libaspace.a $(SQL_OBJ) include/aspace.h
+bin/embed: examples/embed.c build/libaspace.a $(SQL_OBJ)
 	@mkdir -p bin
 	$(CC) $(CFLAGS) $(INC) $(SQL_CFLAGS) $(CODEC_CFLAGS) -o $@ examples/embed.c build/libaspace.a $(SQL_OBJ) $(FLAC_LIBS) $(SQL_LIBS)
 
@@ -70,29 +72,29 @@ $(CODEC_STAMP):
 	@mkdir -p build
 	@rm -f build/codec.*.stamp
 	@touch $@
-build/codec_$(CODEC).o: src/codec_$(CODEC).c include/codec.h include/plat.h $(CODEC_DEP) $(CODEC_STAMP)
+build/codec_$(CODEC).o: src/codec_$(CODEC).c $(CODEC_DEP) $(CODEC_STAMP)
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(INC) $(CODEC_CFLAGS) -c -o $@ $<
-build/keeper.o: src/keeper.c include/keeper.h
+build/keeper.o: src/keeper.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(INC) $(SQL_CFLAGS) -c -o $@ $<
-build/takefile.o: src/takefile.c include/takefile.h include/codec.h include/asptank.h include/plat.h
+build/takefile.o: src/takefile.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(INC) -c -o $@ $<
-bin/test_takefile: tests/test_takefile.c build/takefile.o build/codec_$(CODEC).o include/takefile.h
+bin/test_takefile: tests/test_takefile.c build/takefile.o build/codec_$(CODEC).o
 	@mkdir -p bin
 	$(CC) $(CFLAGS) $(INC) -o $@ $< build/takefile.o build/codec_$(CODEC).o $(CODEC_LIBS)
 bin/test_keeper: tests/test_keeper.c $(LIBOBJ) $(SQL_OBJ)
 	@mkdir -p bin
 	$(CC) $(CFLAGS) $(INC) $(SQL_CFLAGS) -o $@ $< $(LIBOBJ) $(SQL_OBJ) $(FLAC_LIBS) $(SQL_LIBS)
-bin/test_codec: tests/test_codec.c build/codec_$(CODEC).o include/codec.h
+bin/test_codec: tests/test_codec.c build/codec_$(CODEC).o
 	@mkdir -p bin
 	$(CC) $(CFLAGS) $(INC) -o $@ $< build/codec_$(CODEC).o $(CODEC_LIBS)
 
-build/flacio.o: src/flacio.c include/flacio.h $(FLAC_DEP)
+build/flacio.o: src/flacio.c $(FLAC_DEP)
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(INC) $(FLAC_CFLAGS) -c -o $@ $<
-build/sha256.o: src/sha256.c include/aspstore.h
+build/sha256.o: src/sha256.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(INC) -c -o $@ $<
 # the gate is mostly single precision fft: on a cortex-a8 (the cubieboard) the vfp is slow and neon is not used for floats
@@ -100,33 +102,39 @@ build/sha256.o: src/sha256.c include/aspstore.h
 ifneq ($(filter armv7%,$(shell uname -m)),)
 GATE_CFLAGS = -O3 -mfpu=neon -funsafe-math-optimizations -fno-math-errno
 endif
-build/gate.o: src/gate.c include/gate.h include/asptank.h
+build/gate.o: src/gate.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(GATE_CFLAGS) $(INC) -c -o $@ $<
-build/asppeaks.o: src/asppeaks.c include/asppeaks.h include/asptank.h
+build/asppeaks.o: src/asppeaks.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(INC) -c -o $@ $<
-build/settings.o: src/settings.c include/settings.h include/aspcore.h
+build/settings.o: src/settings.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(INC) -c -o $@ $<
-build/aspcore.o: src/aspcore.c include/settings.h include/aspcore.h include/aspstore.h include/asptank.h include/sync.h include/gate.h include/flacio.h
+build/aspcore.o: src/aspcore.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(INC) -c -o $@ $<
-build/sync.o: src/sync.c include/sync.h
+build/sync.o: src/sync.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) -Wno-misleading-indentation -Wno-sign-compare $(INC) -c -o $@ $<
-build/aspchip.o: src/aspchip.c include/aspchip.h include/plat.h
+build/aspchip.o: src/aspchip.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(INC) -c -o $@ $<
-build/asptank.o: src/asptank.c include/asptank.h include/plat.h
+build/asptank.o: src/asptank.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(INC) -c -o $@ $<
-build/aspengine.o: src/aspengine.c include/aspengine.h include/aspstore.h include/asptank.h include/flacio.h
+build/aspengine.o: src/aspengine.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(INC) -c -o $@ $<
-build/aspstore.o: src/aspstore.c include/aspstore.h include/flacio.h src/schema_sql.h
+build/aspstore.o: src/aspstore.c src/schema_sql.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(INC) $(SQL_CFLAGS) -c -o $@ $<
+
+# what several programs share and the library does not need
+SHARED = build/ctlclient.o build/ctlsrv.o build/a5term.o build/a5map.o build/a5mixer.o
+$(SHARED): build/%.o: src/%.c
+	@mkdir -p build
+	$(CC) $(CFLAGS) $(INC) -c -o $@ $<
 
 bin/aspflac: src/aspflac.c $(LIBOBJ)
 	@mkdir -p bin
@@ -141,7 +149,7 @@ bin/test_store: tests/test_store.c $(LIBOBJ) $(SQL_OBJ)
 bin/asptank: src/asptank_cli.c $(LIBOBJ) $(SQL_OBJ)
 	@mkdir -p bin
 	$(CC) $(CFLAGS) $(INC) -o $@ $< $(LIBOBJ) $(SQL_OBJ) $(FLAC_LIBS) $(SQL_LIBS)
-bin/test_chip: tests/test_chip.c build/aspchip.o include/aspchip.h
+bin/test_chip: tests/test_chip.c build/aspchip.o
 	@mkdir -p bin
 	$(CC) $(CFLAGS) $(INC) -o $@ tests/test_chip.c build/aspchip.o
 bin/test_tank: tests/test_tank.c $(LIBOBJ) $(SQL_OBJ)
@@ -160,38 +168,42 @@ bin/test_job: tests/test_job.c $(LIBOBJ) $(SQL_OBJ)
 	@mkdir -p bin
 	$(CC) $(CFLAGS) $(INC) $(SQL_CFLAGS) -o $@ $< $(LIBOBJ) $(SQL_OBJ) $(FLAC_LIBS) $(SQL_LIBS)
 
-bin/test_mix: tests/test_mix.c src/simedge.h $(LIBOBJ) $(SQL_OBJ)
+bin/test_mix: tests/test_mix.c $(LIBOBJ) $(SQL_OBJ)
 	@mkdir -p bin
 	$(CC) $(CFLAGS) -Wno-parentheses $(INC) $(SQL_CFLAGS) -o $@ $< $(LIBOBJ) $(SQL_OBJ) $(FLAC_LIBS) $(SQL_LIBS)
 
-bin/test_faults: tests/test_faults.c src/simedge.h $(LIBOBJ) $(SQL_OBJ)
+bin/test_golden: tests/test_golden.c $(LIBOBJ) $(SQL_OBJ)
 	@mkdir -p bin
 	$(CC) $(CFLAGS) $(INC) $(SQL_CFLAGS) -o $@ $< $(LIBOBJ) $(SQL_OBJ) $(FLAC_LIBS) $(SQL_LIBS)
 
-bin/a5pace: src/aspace_main.c src/ctlsrv.c src/simedge.h $(LIBOBJ) $(SQL_OBJ)
+bin/test_faults: tests/test_faults.c $(LIBOBJ) $(SQL_OBJ)
 	@mkdir -p bin
-	$(CC) $(CFLAGS) -Wno-unused-function $(INC) $(SQL_CFLAGS) -o $@ src/aspace_main.c src/ctlsrv.c $(LIBOBJ) $(SQL_OBJ) $(FLAC_LIBS) $(SQL_LIBS)
+	$(CC) $(CFLAGS) $(INC) $(SQL_CFLAGS) -o $@ $< $(LIBOBJ) $(SQL_OBJ) $(FLAC_LIBS) $(SQL_LIBS)
+
+bin/a5pace: src/aspace_main.c build/ctlsrv.o $(LIBOBJ) $(SQL_OBJ)
+	@mkdir -p bin
+	$(CC) $(CFLAGS) -Wno-unused-function $(INC) $(SQL_CFLAGS) -o $@ src/aspace_main.c build/ctlsrv.o $(LIBOBJ) $(SQL_OBJ) $(FLAC_LIBS) $(SQL_LIBS)
 bin/tickbench: tools/tickbench.c $(LIBOBJ) $(SQL_OBJ)
 	@mkdir -p bin
 	$(CC) $(CFLAGS) $(INC) $(SQL_CFLAGS) -o $@ $< $(LIBOBJ) $(SQL_OBJ) $(FLAC_LIBS) $(SQL_LIBS)
 bin/gateprobe: tools/gateprobe.c $(LIBOBJ) $(SQL_OBJ)
 	@mkdir -p bin
 	$(CC) $(CFLAGS) $(INC) $(SQL_CFLAGS) -o $@ $< $(LIBOBJ) $(SQL_OBJ) $(FLAC_LIBS) $(SQL_LIBS)
-build/gatesim.o: src/gatesim.c include/gatesim.h include/gate.h include/asptank.h
+build/gatesim.o: src/gatesim.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(INC) -c -o $@ $<
-build/clicklib.o: src/clicklib.c include/clicklib.h include/aspstore.h include/asptank.h include/aspengine.h
+build/clicklib.o: src/clicklib.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(INC) -c -o $@ $<
 bin/a5create: src/a5create.c $(LIBOBJ) $(SQL_OBJ)
 	@mkdir -p bin
 	$(CC) $(CFLAGS) $(INC) $(SQL_CFLAGS) -o $@ $< $(LIBOBJ) $(SQL_OBJ) $(FLAC_LIBS) $(SQL_LIBS)
-bin/a5click: src/a5click.c src/ctlclient.c $(LIBOBJ) $(SQL_OBJ)
+bin/a5click: src/a5click.c build/ctlclient.o $(LIBOBJ) $(SQL_OBJ)
 	@mkdir -p bin
-	$(CC) $(CFLAGS) $(INC) $(SQL_CFLAGS) -o $@ src/a5click.c src/ctlclient.c $(LIBOBJ) $(SQL_OBJ) $(FLAC_LIBS) $(SQL_LIBS)
-bin/a5import: src/a5import.c src/ctlclient.c $(LIBOBJ) $(SQL_OBJ)
+	$(CC) $(CFLAGS) $(INC) $(SQL_CFLAGS) -o $@ src/a5click.c build/ctlclient.o $(LIBOBJ) $(SQL_OBJ) $(FLAC_LIBS) $(SQL_LIBS)
+bin/a5import: src/a5import.c build/ctlclient.o $(LIBOBJ) $(SQL_OBJ)
 	@mkdir -p bin
-	$(CC) $(CFLAGS) $(INC) $(SQL_CFLAGS) -o $@ src/a5import.c src/ctlclient.c $(LIBOBJ) $(SQL_OBJ) $(FLAC_LIBS) $(SQL_LIBS)
+	$(CC) $(CFLAGS) $(INC) $(SQL_CFLAGS) -o $@ src/a5import.c build/ctlclient.o $(LIBOBJ) $(SQL_OBJ) $(FLAC_LIBS) $(SQL_LIBS)
 bin/a5peaks: src/a5peaks.c $(LIBOBJ) $(SQL_OBJ)
 	@mkdir -p bin
 	$(CC) $(CFLAGS) $(INC) $(SQL_CFLAGS) -o $@ src/a5peaks.c $(LIBOBJ) $(SQL_OBJ) $(FLAC_LIBS) $(SQL_LIBS)
@@ -207,55 +219,50 @@ bin/a5export: src/a5export.c $(LIBOBJ) $(SQL_OBJ)
 bin/a5tune: src/a5tune.c $(LIBOBJ) $(SQL_OBJ)
 	@mkdir -p bin
 	$(CC) $(CFLAGS) -Wno-unused-function $(INC) $(SQL_CFLAGS) -o $@ $< $(LIBOBJ) $(SQL_OBJ) $(FLAC_LIBS) $(SQL_LIBS)
-bin/a5control: src/a5control.c src/ctlclient.c
+bin/a5control: src/a5control.c build/ctlclient.o
 	@mkdir -p bin
-	$(CC) $(CFLAGS) $(INC) -o $@ src/a5control.c src/ctlclient.c
+	$(CC) $(CFLAGS) $(INC) -o $@ src/a5control.c build/ctlclient.o
 # the portable audio edge: needs SDL2 (libsdl2-dev), so it is not in `all`; `make bin/a5sdl`
-bin/a5sdl: src/a5sdl.c src/ctlclient.c src/ctlclient.h
+bin/a5sdl: src/a5sdl.c build/ctlclient.o
 	@mkdir -p bin
-	$(CC) $(CFLAGS) $(INC) $(shell pkg-config --cflags sdl2) -o $@ src/a5sdl.c src/ctlclient.c $(shell pkg-config --libs sdl2) -lpthread
-bin/a5web: src/a5web.c src/ctlclient.c src/ctlclient.h src/a5mixer.c src/a5mixer.h
+	$(CC) $(CFLAGS) $(INC) $(shell pkg-config --cflags sdl2) -o $@ src/a5sdl.c build/ctlclient.o $(shell pkg-config --libs sdl2) -lpthread
+bin/a5web: src/a5web.c build/ctlclient.o build/a5mixer.o
 	@mkdir -p bin
-	$(CC) $(CFLAGS) $(INC) -o $@ src/a5web.c src/ctlclient.c src/a5mixer.c
-bin/a5hell: src/a5hell.c src/a5term.c src/a5term.h src/a5map.c src/a5map.h src/a5mixer.c src/a5mixer.h src/ctlclient.c
+	$(CC) $(CFLAGS) $(INC) -o $@ src/a5web.c build/ctlclient.o build/a5mixer.o
+bin/a5hell: src/a5hell.c build/a5term.o build/a5map.o build/a5mixer.o build/ctlclient.o
 	@mkdir -p bin
-	$(CC) $(CFLAGS) $(INC) -o $@ src/a5hell.c src/a5term.c src/a5map.c src/a5mixer.c src/ctlclient.c
+	$(CC) $(CFLAGS) $(INC) -o $@ src/a5hell.c build/a5term.o build/a5map.o build/a5mixer.o build/ctlclient.o
 
-bin/test_mixparse: tests/test_mixparse.c src/a5mixer.c src/a5mixer.h src/ctlclient.c
-	$(CC) $(CFLAGS) $(INC) -o $@ tests/test_mixparse.c src/a5mixer.c src/ctlclient.c
+bin/test_mixparse: tests/test_mixparse.c build/a5mixer.o build/ctlclient.o
+	$(CC) $(CFLAGS) $(INC) -o $@ tests/test_mixparse.c build/a5mixer.o build/ctlclient.o
 
 bin/test_gate: tests/test_gate.c build/gate.o
 	@mkdir -p bin
 	$(CC) $(CFLAGS) $(INC) -o $@ $< build/gate.o -lm
 
-# the tests make their own artist, not yours
-test: export XDG_CONFIG_HOME = $(CURDIR)/build/testcfg
-test: all bin/test_chip bin/test_keeper bin/test_codec bin/test_takefile bin/test_store bin/test_tank bin/test_sync bin/test_core bin/test_job bin/test_mixparse bin/test_faults
-	bin/test_chip
-	bin/test_codec
-	bin/test_takefile
-	bin/test_keeper
-	bin/test_job
-	bin/test_faults
-	bin/test_mixparse
-	bin/test_gate
-	bin/test_mix
-	tests/test_runner.sh
-	tests/test_ur22c.py
-	tests/test_web.sh
-	tests/test_sdl.sh
-	tests/test_embed.sh
-	tests/test_cal.sh
-	tests/test_click.sh
-	tests/test_export.sh
-	tests/test_import.sh
-	tests/test_start.sh
-	tests/test_recover.sh
-	tests/test_rebuild.sh
-	bin/test_store
-	bin/test_tank
-	bin/test_sync
-	bin/test_core
+# the tests, several at once (tests/run.sh; JOBS=1 for one at a time). each makes its own artist, not yours
+UNIT = test_chip test_codec test_takefile test_keeper test_job test_faults test_golden test_mixparse test_gate test_mix \
+       test_store test_tank test_sync test_core
+ENDS = test_cal.sh test_runner.sh test_sdl.sh test_recover.sh test_start.sh test_export.sh test_import.sh test_web.sh \
+       test_click.sh test_embed.sh test_rebuild.sh test_ur22c.py
+test: all $(UNIT:%=bin/%)
+	tests/run.sh $(ENDS:%=tests/%) $(UNIT:%=bin/%)
+
+# the unit tests again, built to stop at a bad memory access or undefined arithmetic. test_faults drops a running core on purpose
+# (as a kill does), so what that leaves behind is not looked for there
+SAN      = -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined
+SAN_OBJ  = $(LIBOBJ:build/%=build/san/%)
+SAN_UNIT = $(filter-out test_mixparse test_faults,$(UNIT))
+build/san/%.o: src/%.c src/schema_sql.h $(FLAC_DEP)
+	@mkdir -p build/san
+	$(CC) $(CFLAGS) $(SAN) $(INC) $(SQL_CFLAGS) $(CODEC_CFLAGS) $(FLAC_CFLAGS) -w -c -o $@ $<
+bin/san/%: tests/%.c $(SAN_OBJ) $(SQL_OBJ)
+	@mkdir -p bin/san
+	$(CC) $(CFLAGS) $(SAN) $(INC) $(SQL_CFLAGS) -w -o $@ $< $(SAN_OBJ) $(SQL_OBJ) $(FLAC_LIBS) $(SQL_LIBS)
+check-san: $(SAN_UNIT:%=bin/san/%) bin/san/test_faults
+	tests/run.sh $(SAN_UNIT:%=bin/san/%)
+	ASAN_OPTIONS=detect_leaks=0 tests/run.sh bin/san/test_faults
+
 gate-diff:
 	tests/gate_diff.sh $(FILES)
 PREFIX ?= $(HOME)
@@ -278,5 +285,10 @@ install: bin/a5web bin/a5pace bin/a5control bin/a5hell bin/a5tune bin/a5create b
 	bin/a5pace profiles install
 	@echo "installed a5pace a5control a5hell a5card a5doctor a5play a5cal a5start a5tune a5create a5click a5export a5import a5recover a5rebuild a5peaks a5flac ur22c a5ur22c.a5p in $(PREFIX)/bin"
 clean:
-	rm -rf bin build/*.o src/schema_sql.h
-.PHONY: all test clean gate-diff install
+	rm -rf bin build/san build/*.o build/*.d src/schema_sql.h
+.PHONY: all lib test check-san clean gate-diff install
+
+# a change to the rules makes everything again (and so do targets from before the .d files)
+$(LIBOBJ) $(SHARED) bin/a5control bin/a5hell bin/a5web bin/a5sdl bin/test_chip bin/test_mixparse: Makefile
+.SECONDARY: $(SAN_OBJ)
+-include $(wildcard build/*.d build/san/*.d bin/*.d bin/san/*.d)
