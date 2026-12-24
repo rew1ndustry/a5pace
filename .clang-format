@@ -1,0 +1,26 @@
+BasedOnStyle: LLVM
+IndentWidth: 2
+ContinuationIndentWidth: 4
+ColumnLimit: 120
+BreakBeforeBraces: Whitesmiths
+PointerAlignment: Right
+SpaceBeforeParens: Never
+SpaceAfterCStyleCast: false
+SpaceAfterLogicalNot: true
+SpacesInParens: Custom
+SpacesInParensOptions:
+  InCStyleCasts: false
+  InConditionalStatements: true
+  InEmptyParentheses: false
+  Other: true
+Cpp11BracedListStyle: false
+SortIncludes: Never
+ReflowComments: Never
+AllowShortFunctionsOnASingleLine: None
+AllowShortBlocksOnASingleLine: Never
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortEnumsOnASingleLine: false
+AlignTrailingComments: false
+SeparateDefinitionBlocks: Always
+MaxEmptyLinesToKeep: 1

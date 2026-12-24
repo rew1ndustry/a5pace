@@ -42,6 +42,6 @@
 - The smooth output fade in `asp_mix_out` is deliberate: leave it. Real gain maths belongs to future envelopes only. Meters/peaks/gate/a5tune keep their dB measurement maths (they only read levels).
 
 ## Where things are (do not scan the repo; read these)
-- `docs/INDEX.md` the map: every source file and doc in a line. `docs/DESIGN-NOTES.md` firm design and old status. `docs/TODO.md` open work. `docs/GUI.md` the GUI decision (a5web is the display; a5sdl the portable audio edge). `docs/A5HELL-PLAN.md`, `A5HELL-GUIDE.md`, `SHELL.md`, `A5WEB.md` the shells.
-- Testing: `make test` (use `timeout 500`). No tmux: `screen -dmS`. Simulated space: `A5START_EDGE=sim a5start DIR [--live]`. Stop spaces with `a5control DIR QUIT`; never `pkill a5pace`. Install: `make install PREFIX=$HOME/.local`, reinstall after every change.
+- `docs/INDEX.md` the map: every source file and doc in a line. `docs/DESIGN-NOTES.md` firm design and old status. `docs/TODO.md` open work. `docs/POLISH-PLAN.md` and `docs/A5TREAM-PLAN.md` the agreed work, one item per thread. `docs/GUI.md` the GUI decision (a5web is the display; a5sdl the portable audio edge). `docs/A5HELL-PLAN.md`, `A5HELL-GUIDE.md`, `SHELL.md`, `A5WEB.md` the shells.
+- Testing: `make test` (use `timeout 500`). `make check-san` after changing library C code. New C code: `tools/layout.sh FILE`. No tmux: `screen -dmS`. Simulated space: `A5START_EDGE=sim a5start DIR [--live]`. Stop spaces with `a5control DIR QUIT`; never `pkill a5pace`. Install: `make install PREFIX=$HOME/.local`, reinstall after every change.
 - Habits that worked: one step, test, commit with the Co-Authored-By line, say plainly what was and was not tested, `make test` before every commit, ask before outward or destructive actions.

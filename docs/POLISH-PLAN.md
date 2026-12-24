@@ -16,38 +16,98 @@ From the review of December 2026. Phase 1 (faults) and phase 2 (tests and build)
 
 ## Phase 3: tidy, with no change in behaviour
 
-- **3.1** Lay the code out to your rule. `aspcore.c` alone has 48 lines over 140 characters. Proof for each file: the compiled code is identical before and after.
-- **3.2** Remove the second way of doing things. Move `a5rebuild`, `a5create` and `clicklib` to the chip path, then delete the random tank access, the stale flag, header restamping and `asp_job_step`.
-- **3.3** Keep one copy of each helper: JSON picking (10 files), `mkdir_p`, `running`, PCM loading and the keeper's queue code.
-- **3.4** Correct the docs. `SHELL.md`, `EDGE.md` and `aspcore.h` still describe a dirty flag or a rebuild, and `aspace.h` gives the wrong loop path. Re-lay the Markdown to your Okular rules.
-- **3.5** Done 2026-12-23: all branches merged into main, old local branches deleted.
+**3.1 Lay the code out to nut's rule.** Sonnet. `src/aspcore.c` is done, and is the example to follow.
+
+For each file, run this. It lays the file out and proves that the compiled code is the same:
+
+```
+tools/layout.sh src/FILE.c
+```
+
+Then add by hand a short comment above each function that has none, and blank lines between the blocks inside long ones. Prove it again, against the commit you started from:
+
+```
+tools/layout.sh --prove HEAD
+```
+
+One group per thread, each with its headers:
+
+- 3.1a: `aspace_main.c`, `ctlsrv.c`, `simedge.h`
+- 3.1b: `aspstore.c`, `aspengine.c`, `asptank.c`, `aspchip.c`, `takefile.c`, `keeper.c`, both codecs, `flacio.c`, `sha256.c`
+- 3.1c: `a5hell.c`, `a5map.c`, `a5term.c`, `a5mixer.c`, `a5web.c`, `ctlclient.c`
+- 3.1d: the other `a5*.c` tools, `clicklib.c`, `gate.c`, `gatesim.c`, `sync.c`, `settings.c`, `asppeaks.c`, and both `*_cli.c`
+- 3.1e: `tests/*.c` and `tools/*.c`
+
+Leave `a5droid.c` alone: it does not compile here, so it cannot be proved.
+
+**3.2 Remove the second way of doing things.** Sonnet, reviewed by Opus.
+
+- `asp_rebuild`, `a5create.c` and `clicklib.c` change a closed tank through `asp_move_take` and `asp_job_step`. Give them one function that walks the chips once and calls `asp_job_chip`.
+- Then delete `asp_job_step`, `asp_job_step_to`, `asp_job_goto`, `asp_apply_take`, `asp_tank_put`, `asp_tank_set_head`, `asp_tank_set_seq` and `FSTALE`. Change the tests that use them.
+- Keep `asp_tank_get`: the export and the tests read with it.
+- Test: a rebuilt loop has the same samples as before the change.
+
+**3.3 One copy of each helper.** Sonnet.
+
+- One small file for picking values out of our JSON. `jnum`, `jstr` or a `strstr` like them are in `aspace_main`, `aspcore`, `aspengine`, `a5hell`, `a5click`, `a5export`, `a5import` and `a5recover`.
+- One `mkdir_p` (now in `aspstore`, `keeper` and `a5export`).
+- One `running` (now in `a5click`, `a5import`, `a5recover` and `a5rebuild`).
+- One function in `keeper.c` that queues a job (now written out three times).
+
+**3.4 Correct the docs.** Sonnet.
+
+- `SHELL.md`, `EDGE.md` and `aspcore.h` still describe a dirty flag or a rebuild.
+- `aspace.h` and `examples/embed.c` give `loop.d64` in the space, where a5pace keeps it in `cache/`.
+- `aspchip.h` and `aspcore.c` point to the "Moves rule" in `CLAUDE.md`, which is now in `DESIGN-NOTES.md`.
+- `a5recover` says the loop will be rebuilt at the next start. It has already done it.
+- Lay every Markdown file out to the rules in nut's own `CLAUDE.md`, and look at how it renders.
+
+**3.5** Done 2026-12-23: all branches merged into main, old local branches deleted.
 
 ## Phase 4: make it a clock
 
-- **4.1 Take the clock out of decisions.** Replace the 80% time budget with a fixed number of move starts per tick, so the same input always gives the same output. Time is still measured, but only reported.
-- **4.2 Split the core in two.** `a5tick` holds the window, adds, shifts, peak and output: integers only, with no files, SQL, clock or allocation. The host keeps takes, moves, log and commands, and hands it a fixed-size list of adds each tick.
-- **4.3 Move slow work out of the loop.** A reader thread decodes chips ahead of time, and log rows go through a queue. Move progress must still be written after its chip, or a resume goes wrong.
-- **4.4 Answer shells outside the loop.** With 60,000 log events (about 52 hours of a 6.25 s loop), `HISTORY 200` held the loop for about 0.7 s, over three ticks. The load meter does not show this.
-- **4.5 Bound the worst tick.** Wiping 300 loop-long takes while draining reached 98% of a tick on this PC. A cubieboard would overrun.
+**4.1 Take the clock out of decisions.** Sonnet, reviewed by Opus.
 
-**For an FPGA:** `a5tick` is the part that could move. The window is about 1.7 MB at your 0.63 s round trip and a 20 s loop is about 15 MB, so it needs external RAM. The gate and sync use floating point; I would leave them on a small processor beside it.
+- Remove the time budget: `budget_ms`, `cfg.budget`, `--budget`, and the clock in `mv_may_begin`. `MV_OPEN` (64 moves at once) becomes the fixed count, set by `--moves N`.
+- Do not limit how many begin in one tick below that. A normal move only gets one chance a pass, so the ones left out would wait a whole pass.
+- Time is still measured, but only reported.
+- Change the budget rule in `CLAUDE.md` and `DESIGN-NOTES.md`.
+- Test: the same input run twice, once with a delay added to every tick, gives the same loop and output.
 
-## Phase 5: ready for several players (design waits for your idea)
+**4.1b A quieter log.** Sonnet.
 
-These stand in the way whatever shape you choose:
+- Write `top` and `wrap` only for a pass with a take, a move or a slow tick. `test_core` counts `top` events, and a5web skips both; nothing else reads them.
+- Test: ten empty passes add nothing to the log.
 
-- Mix and undo name a take by iteration and second, with no artist, so two players' takes collide.
-- The store refuses to adopt a take recorded by another artist.
-- Take ids and log numbers are local counters, so two logs cannot be merged. Each event needs an artist and that artist's own count.
-- Commands carry no identity, and any program on the machine can send them.
+**4.2 Split the core in two.** Opus.
 
-Your notes already favour each player having their own space and exchanging takes. The code supports that choice: takes are placed by loop position, so players' sound cards need not share a clock.
+- `a5tick` holds the window, adds, shifts, peak and output: integers only, with no files, SQL, clock or allocation. The host keeps takes, moves, log and commands, and hands it a fixed-size list of adds each tick.
+- The output fade becomes integer arithmetic here.
+
+**4.2b The gate's fade in shifts.** Opus. See the decision above.
+
+**4.3 Move slow work out of the loop.** Opus.
+
+- A reader thread decodes chips ahead of time, and log rows go through a queue.
+- Move progress must still be written after its chip, or a resume goes wrong.
+
+**4.4 Answer shells outside the loop.** Opus.
+
+- With 60,000 log events, `HISTORY 200` held the loop for about 0.7 s, over three ticks. The load meter does not show this.
+- A shell that cannot keep up is dropped, not waited for. Now it can hold the loop for 200 ms.
+
+**4.5 Bound the worst tick.** After 4.3, measure again. Before the limit of 64 moves, wiping 300 loop-long takes while draining reached 98% of a tick on nut's PC. A cubieboard would overrun.
+
+**For an FPGA:** `a5tick` is the part that could move. The window is about 1.7 MB at a 0.63 s round trip and a 20 s loop is about 15 MB, so it needs external RAM. The gate and sync use floating point, and could stay on a small processor beside it.
+
+## Several players
+
+See `A5TREAM-PLAN.md`. Its stage 1 can start once 3.1 is done.
 
 ## Handing it to Sonnet
 
-- One numbered item per thread, on its own branch, given that item's text and the design rules in `CLAUDE.md`.
-- Write the failing test first, then the fix, then run the full suite and commit.
-- Stop and ask if a firm rule, the golden test or a file format would have to change.
-- Suitable for Sonnet: 1.1, 1.2, 1.5, and all of phases 2 and 3.
-- Keep with Opus, or have Opus review: 1.3, 1.4, and phases 4 and 5.
-- Order: phase 1, then 2, then 3, then 4. Multi-user design can be discussed at any time.
+- One item, or one lettered part, per thread, each on its own branch from `main`.
+- One thread at a time, because they touch the same files.
+- Write the failing test first, then the change, then run the full suite and commit.
+- Stop and ask nut if a firm rule, the golden test or a file format would have to change.
+- "Reviewed by Opus" means: stop after the commit, and leave the merge to an Opus thread.

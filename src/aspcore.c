@@ -925,8 +925,7 @@ static void win_enter( AspCore *c, int64_t P )
   if( ! c->win_on )
     return;
   /* the chips the next output tick plays */
-  int64_t acur = chip_of( c, P + c->latency ), ahi = chip_of( c, P + c->latency + ASP_TICK - 1 ),
-          cost = 0;
+  int64_t acur = chip_of( c, P + c->latency ), ahi = chip_of( c, P + c->latency + ASP_TICK - 1 ), cost = 0;
 
   mv_give_up( c );
   for( int i = c->nmv - 1; i >= 0; i-- ) /* a move opened and found to have nothing (more) to do */
@@ -945,8 +944,7 @@ static void win_enter( AspCore *c, int64_t P )
       imm_run++;
 
   /* the record head enters chips: they take this iteration */
-  for( int64_t r = chip_of( c, P + ASP_TICK - 1 ); c->w_enter <= r;
-       c->w_enter++ )
+  for( int64_t r = chip_of( c, P + ASP_TICK - 1 ); c->w_enter <= r; c->w_enter++ )
     {
     WChip *w = win_get( c, c->w_enter );
     if( w )
