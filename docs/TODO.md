@@ -64,7 +64,6 @@ Built: docs/STORE-DESIGN.md (takes as header + codec stream, streaming jobs, kee
 - **astream on the same codec module** (`include/codec.h`), on its own branch of the astream repository, last of all.
 - **Several artists in a session, and p2p**: the artist id, the per-artist folders and the key `(artist, iter, off)` are in; the rest is not.
 - **More than two channels** in the core (tick buffers, gate, tank, sync). The take file and the codec already allow up to eight.
-- **A job budget by time** instead of by frames (the moves cost about 33 ms a tick on an A8 while one runs).
 - **The offline tools** `a5tune` and `gateprobe` still load whole files (they analyse captures, not takes).
 - **A verification of the newest takes at open** after a hard power cut (`a5recover` finds what a dead run left, but nothing checks every file).
 - **Other platforms**: see docs/PORTABILITY.md.

@@ -34,7 +34,7 @@ typedef struct
   int    mono_detect;          /* record a take from one channel (or two identical ones) as mono (default 1) */
   int    mono_lev;             /* where a mono take sits: level shift on both channels, a right shift in bits (default 0) */
   AspAutomix automix;
-  double budget;               /* fraction of a tick (0 = 0.8) after which no level move that has not begun is started; one that has begun always finishes */
+  int    moves;                /* how many level moves may be under way at once (0 = 64); the rest wait their turn. one that has begun always finishes */
   int64_t declared_latency;    /* frames, > 0: the round trip is declared, not measured; no sync tone, play from the first tick */
   } AspCoreCfg;
 

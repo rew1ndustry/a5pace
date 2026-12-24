@@ -242,6 +242,42 @@ static void short_of_files( void )
   rig_close( &r );
   }
 
+/* a big wipe with few moves allowed at once: the rest wait their turn, and every take still comes out */
+static void few_at_once( void )
+  {
+  AspCoreCfg cfg;
+  Rig r;
+  char row[40];
+  int most = 0;
+
+  asp_core_defaults( &cfg );
+  cfg.live = 0;
+  cfg.moves = 4;
+  rig_open( &r, &cfg );
+  sim_sync( &r.sim );
+  import( &r, TAKES );
+  CHECK( settle( &r, 1000 ) );
+  CHECK( differ( &r ) == 0 );
+
+  CHECK( asp_core_wipe( r.c, 1 ) == TAKES );
+  for( int i = 0; i < 1000 && asp_core_moves( r.c ); i++ )
+    {
+    sim_step( &r.sim );
+    ask( &r, "select count(*) from moves", row, sizeof row ); /* a move is listed from its first chip to its last */
+    if( atoi( row ) > most )
+      most = atoi( row );
+    }
+
+  CHECK( most == 4 );
+  CHECK( asp_core_moves( r.c ) == 0 );
+  CHECK( differ( &r ) == 0 );
+
+  AspCoreStatus st;
+  asp_core_status( r.c, &st );
+  CHECK( st.loop_takes == 0 );
+  rig_close( &r );
+  }
+
 /* a take whose file is gone cannot be moved: the quit still ends, and the store still says what the loop holds */
 static void file_gone( void )
   {
@@ -337,6 +373,7 @@ int main( void )
   {
   changed_then_killed();
   short_of_files();
+  few_at_once();
   file_gone();
   quit_in_the_hunt();
   rebuilt_half_way();

@@ -29,11 +29,11 @@ typedef struct
    chip has been visited (it is then listed in the store); k0: that chip; nk: the chip it visits next (it keeps to
    the output's order, so a resume can replay it); n visits made in memory, nw of them written to the tank (vfirst:
    the loop chip number, unrolled, of the first not yet written); fin: no visit left; bad: it failed; fc: the chip
-   its take starts on. the take's file is only open (job) from the first visit to the last, and at most MV_OPEN
-   files are open at once: a wipe of a big space waits its turn rather than run out of files. from, to, osrc, nsrc:
-   the change itself, known before the file is opened. resumed: it had begun in a run that was killed, and goes on
-   at chip nk whatever else is waiting. a file that will not open is tried again (retry: the first tick it may be;
-   fails: how often in a row while draining with nothing else running) */
+   its take starts on. the take's file is only open (job) from the first visit to the last, and no move begins
+   while cfg.moves files are open (MV_OPEN if it is not given): a wipe of a big space waits its turn rather than run
+   out of files. from, to, osrc, nsrc: the change itself, known before the file is opened. resumed: it had begun in a
+   run that was killed, and goes on at chip nk whatever else is waiting. a file that will not open is tried again
+   (retry: the first tick it may be; fails: how often in a row while draining with nothing else running) */
 #define MV_OPEN 64
 #define MV_RETRY 5
 #define MV_FAILS 3
@@ -99,9 +99,9 @@ struct AspCore
   char profile[64], settings[1100];
   int started;
   double m_in[2], m_out[2]; /* the meters: rms of the last tick in dB */
-  /* the tick's start, the time after which no move begins, the load of the last tick and the worst this pass
-     (percent of a tick) */
-  double t_tick, budget_ms, load, load_max;
+  /* the tick's start, the load of the last tick and the worst this pass (percent of a tick). only reported: no
+     decision looks at the clock */
+  double t_tick, load, load_max;
   int out_shift; /* how far the last output tick was brought down to fit */
   int mix_now; /* the change being made is to be heard at once, not at the take's next start */
 
@@ -391,7 +391,8 @@ AspCore *asp_core_open( AspStore *s, AspTank *t, const AspCoreCfg *cfg, char *er
   c->cfg = *cfg;
   c->size = asp_tank_frames( t );
   c->chips = asp_tank_chips( t );
-  c->budget_ms = ( cfg->budget > 0 && cfg->budget <= 1 ? cfg->budget : 0.8 ) * ASP_TICK * 1000.0 / RATE;
+  if( c->cfg.moves < 1 )
+    c->cfg.moves = MV_OPEN;
   c->live = cfg->live;
   c->iter = asp_tank_iter( t );
   c->peak = asp_tank_peak( t );
@@ -797,7 +798,7 @@ static int mv_open( AspCore *c, Move *m )
 
   if( m->job )
     return 1;
-  if( c->tick < m->retry || ( running >= MV_OPEN && ! m->resumed ) )
+  if( c->tick < m->retry || ( running >= c->cfg.moves && ! m->resumed ) )
     return 0;
   if( m->part )
     m->job = asp_job_open( m->part, m->fc * ASP_TICK, 0, -1, m->from, m->osrc, m->to, m->nsrc );
@@ -882,16 +883,12 @@ static void mv_visit( AspCore *c, Move *m, int64_t a, int64_t *cost )
 
 /* may this move that has not begun begin on chip a (k its number in the loop; acur the chip under the head)? a
    normal move begins on the chip its take starts on, when the output reaches it (the next pass); a NOW move (every
-   move, when draining) on the chip under the head, one NOW at a time unless draining. only while the tick has
-   budget: a move that has begun is never held back */
-static int mv_may_begin( const AspCore *c, const Move *m, int64_t a, int64_t k, int64_t acur, int64_t cost,
-                         int imm_run )
+   move, when draining) on the chip under the head, one NOW at a time unless draining. how many may be under
+   way at once is mv_open's to say; how late the tick is has no part in it */
+static int mv_may_begin( const AspCore *c, const Move *m, int64_t a, int64_t k, int64_t acur, int imm_run )
   {
-  (void)cost;
   if( m->resumed )
     return k == m->nk; /* it had begun: it goes on where it was */
-  if( now_ms() - c->t_tick >= c->budget_ms )
-    return 0; /* a started move is never cut short; this only holds back those not yet begun */
   if( m->now || c->drain )
     return a >= acur && ( c->drain || ! imm_run );
   return k == m->fc;
@@ -936,7 +933,7 @@ static void win_enter( AspCore *c, int64_t P )
       {
       Move *m = c->mv + i;
       if( m->started || ! ( m->now || c->drain ) ||
-          ! mv_may_begin( c, m, acur, fmod_( acur, c->chips ), acur, cost, imm_run ) || ! mv_open( c, m ) )
+          ! mv_may_begin( c, m, acur, fmod_( acur, c->chips ), acur, imm_run ) || ! mv_open( c, m ) )
         continue;
       if( asp_job_cells_left( m->job, c->size ) <= 0 )
         continue; /* nothing to do: it goes at the next tick */
@@ -954,7 +951,7 @@ static void win_enter( AspCore *c, int64_t P )
         int imm = m->now || c->drain;
         if( m->fin || imm != pass )
           continue;
-        if( m->started ? m->nk != k : ! mv_may_begin( c, m, a, k, acur, cost, imm_run ) || ! mv_open( c, m ) )
+        if( m->started ? m->nk != k : ! mv_may_begin( c, m, a, k, acur, imm_run ) || ! mv_open( c, m ) )
           continue;
         if( ! m->started && asp_job_cells_left( m->job, c->size ) <= 0 )
           continue;

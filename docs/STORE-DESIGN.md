@@ -172,4 +172,4 @@ Status 2026-10-29 (all of it committed in the repository, all tests passing, `CO
 6. NOT DONE: astream on the same module (its own branch, last).
 7. DONE: crash noticing and `a5recover` (docs/RECOVER.md).
 
-Not built: several artists in one session, p2p, more than two channels in the core, a job budget by time.
+Not built: several artists in one session, p2p, more than two channels in the core. (A job budget by time was built and then removed: moves begin by a fixed count, see `DESIGN-NOTES.md`.)

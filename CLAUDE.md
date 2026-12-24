@@ -31,7 +31,7 @@
 - A gain/pan change is a **move**: an additive job on the looping tape (tank += to - from). Order does not matter. NOW (`!`) starts at the chip being played; a normal move waits for the output to reach its take's first chip. Moves are never cancelled or dropped; **quit = drain**.
 - **No dirty tank, no rebuild, ever** in aspace or its core (only `a5rebuild`, outside it). Started moves are rows in the SQL `moves` table, resumed after a kill. Safe mode never touches queued moves.
 - **Chip model**: the tank is chips of one tick, each with its own full header; no tank header, no seeks in the loop. One read (front) and one write (back) per tick through a window of chips; jobs edit the front chip, the live feed the record head. A take's stored state is its state *before* a job; it becomes `to` only when the job completes.
-- A started job is never cut short; the budget (`--budget PCT`, default 80) gates only jobs not yet begun. Take files are read forward only.
+- A started job is never cut short; no job begins while `--moves N` (default 64) are under way, and the rest wait their turn. No decision looks at the clock: time is only reported. Take files are read forward only.
 
 ## a5space project conditions
 

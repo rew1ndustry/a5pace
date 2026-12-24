@@ -4,7 +4,7 @@ From the review of December 2026. Phase 1 (faults) and phase 2 (tests and build)
 
 ## Decided by nut (2026-12-23)
 
-- Moves start by a fixed count per tick, not a time budget (4.1). This replaces the `--budget` rule in `CLAUDE.md`; change that text when 4.1 is done.
+- Moves start by a fixed count per tick, not a time budget (4.1).
 - The output fade in `asp_mix_out` may become integer arithmetic if it sounds the same (4.2).
 - The gate's 20 ms fade after a switch thump is to be done in shift arithmetic (shifts and adds, no multiply). If that cannot be made free of clicks, leave the fade as it is and tell nut.
 - The log keeps a pass only if it had a take, a move or a slow tick (4.3). Check first what reads the `top` and `wrap` events.
@@ -57,13 +57,7 @@ Leave `a5droid.c` alone: it does not compile here, so it cannot be proved.
 
 ## Phase 4: make it a clock
 
-**4.1 Take the clock out of decisions.** Sonnet, reviewed by Opus.
-
-- Remove the time budget: `budget_ms`, `cfg.budget`, `--budget`, and the clock in `mv_may_begin`. `MV_OPEN` (64 moves at once) becomes the fixed count, set by `--moves N`.
-- Do not limit how many begin in one tick below that. A normal move only gets one chance a pass, so the ones left out would wait a whole pass.
-- Time is still measured, but only reported.
-- Change the budget rule in `CLAUDE.md` and `DESIGN-NOTES.md`.
-- Test: the same input run twice, once with a delay added to every tick, gives the same loop and output.
+**4.1 Take the clock out of decisions.** Done 2026-12-23 on branch `moves-count`, waiting for review by Opus. `--moves N` replaces `--budget`; see the end of `DESIGN-NOTES.md`.
 
 **4.1b A quieter log.** Sonnet.
 

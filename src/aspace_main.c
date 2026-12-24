@@ -14,8 +14,8 @@
      --tank PATH    keep the loop file there (a cache, e.g. /dev/shm; aspace never rebuilds it: if it is missing,
                     the wrong size or an old format, run a5rebuild)
      --profile NAME a named gate/sync setup from the list (a5pace profiles)
-     --budget PCT   percent of a tick (default 80) after which no level move that has not begun is started; a begun
-                    one always finishes
+     --moves N      how many level moves may be under way at once (default 64); the rest wait their turn, and a
+                    begun one always finishes
      --latency FRAMES  the round trip is declared, not measured: no sync tone (SYNC still measures)
      --lowcut HZ --strict  the gate ignores anything below the instrument's lowest note; no single-band opening
      --tape         keep the input as it came (flac, in DIR/tape/)
@@ -32,7 +32,7 @@
      (heard within a tick; the live feed adds at the record head), and a move that has begun is on the SQL list (moves)
      until its last chip is written. NOW (!) begins at the chip being played at once; a normal move waits for the
      output to reach its take's first chip (the next pass), and is heard at once from there. a move that has begun is
-     never cut short; --budget only holds back moves not yet begun.
+     never cut short; --moves only holds back moves not yet begun.
    - quit = drain: the first SIGINT/SIGTERM or QUIT makes every move run as NOW and the core keeps ticking until none
      is left, then closes (a second signal gives up; the SQL list resumes them next time). in pipe mode stdin and
      stdout become /dev/null at once (the card sees the end of its input and stops quietly, no under- or overrun
@@ -1155,8 +1155,12 @@ static int cmd_run( int argc, char **argv )
       addflag( flagtext, "sync_loudest", argv[++i] ); /* never shifted less than N bits down from asp4's sync */
     else if( ! strcmp( argv[i], "--sync-start" ) && i + 1 < argc )
       addflag( flagtext, "sync_start", argv[++i] );
-    else if( ! strcmp( argv[i], "--budget" ) && i + 1 < argc )
-      cfg.budget = atof( argv[++i] ) / 100; /* percent of a tick after which no new level move begins (default 80) */
+    else if( ! strcmp( argv[i], "--moves" ) && i + 1 < argc )
+      {
+      cfg.moves = atoi( argv[++i] ); /* level moves under way at once (default 64) */
+      if( cfg.moves < 1 )
+        return usage();
+      }
     else if( ! strcmp( argv[i], "--latency" ) && i + 1 < argc )
       cfg.declared_latency = atoll( argv[++i] ); /* declared round trip, frames: no hunt */
     else if( ! strcmp( argv[i], "--sync-muted" ) )
