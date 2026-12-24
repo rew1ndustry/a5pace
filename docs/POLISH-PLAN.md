@@ -6,7 +6,7 @@ From the review of December 2026. Phase 1 (faults) and phase 2 (tests and build)
 
 - Moves start by a fixed count per tick, not a time budget (4.1). This replaces the `--budget` rule in `CLAUDE.md`; change that text when 4.1 is done.
 - The output fade in `asp_mix_out` may become integer arithmetic if it sounds the same (4.2).
-- The gate's 20 ms fade after a switch thump: use shifts if they can do it without a click. If a multiply is needed, keep it.
+- The gate's 20 ms fade after a switch thump is to be done in shift arithmetic (shifts and adds, no multiply). If that cannot be made free of clicks, leave the fade as it is and tell nut.
 - The log keeps a pass only if it had a take, a move or a slow tick (4.3). Check first what reads the `top` and `wrap` events.
 
 ## Before you call an item done
@@ -20,7 +20,7 @@ From the review of December 2026. Phase 1 (faults) and phase 2 (tests and build)
 - **3.2** Remove the second way of doing things. Move `a5rebuild`, `a5create` and `clicklib` to the chip path, then delete the random tank access, the stale flag, header restamping and `asp_job_step`.
 - **3.3** Keep one copy of each helper: JSON picking (10 files), `mkdir_p`, `running`, PCM loading and the keeper's queue code.
 - **3.4** Correct the docs. `SHELL.md`, `EDGE.md` and `aspcore.h` still describe a dirty flag or a rebuild, and `aspace.h` gives the wrong loop path. Re-lay the Markdown to your Okular rules.
-- **3.5** Merge notation into main. Every other local branch is already contained in notation, so the old ones can go if you agree.
+- **3.5** Done 2026-12-23: all branches merged into main, old local branches deleted.
 
 ## Phase 4: make it a clock
 
