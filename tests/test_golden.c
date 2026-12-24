@@ -21,7 +21,7 @@
 #define PASSES 14
 
 #define TANK_SUM 0x0a45684baa4ea7e7ULL
-#define OUT_SUM 0xcf2fba14a8211035ULL
+#define OUT_SUM 0xf672664cd56652cdULL
 
 /* the same store's loop made anew by asp_rebuild: the moves of a closed tank must not change it either */
 #define REBUILT_SUM 0x0a45684baa4ea7e7ULL

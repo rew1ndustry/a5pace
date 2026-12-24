@@ -165,6 +165,10 @@ bin/test_tank: tests/test_tank.c $(LIBOBJ) $(SQL_OBJ)
 	@mkdir -p bin
 	$(CC) $(CFLAGS) $(INC) -o $@ $< $(LIBOBJ) $(SQL_OBJ) $(FLAC_LIBS) $(SQL_LIBS)
 
+bin/test_tick: tests/test_tick.c build/asptank.o build/aspchip.o
+	@mkdir -p bin
+	$(CC) $(CFLAGS) $(INC) -o $@ tests/test_tick.c build/asptank.o build/aspchip.o -lm
+
 bin/test_sync: tests/test_sync.c build/sync.o
 	@mkdir -p bin
 	$(CC) $(CFLAGS) $(INC) -o $@ $< build/sync.o -lm
@@ -251,7 +255,7 @@ bin/test_gate: tests/test_gate.c build/gate.o
 
 # the tests, several at once (tests/run.sh; JOBS=1 for one at a time). each makes its own artist, not yours
 UNIT = test_helpers test_chip test_codec test_takefile test_keeper test_job test_faults test_golden test_mixparse test_gate test_mix \
-       test_store test_tank test_sync test_core
+       test_store test_tank test_tick test_sync test_core
 ENDS = test_cal.sh test_runner.sh test_sdl.sh test_recover.sh test_start.sh test_export.sh test_import.sh test_web.sh \
        test_click.sh test_embed.sh test_rebuild.sh test_ur22c.py
 test: all $(UNIT:%=bin/%)

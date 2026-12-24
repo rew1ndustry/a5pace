@@ -1,6 +1,5 @@
 #include <stdlib.h>
 #include <string.h>
-#include <math.h>
 #include "asptank.h"
 #include "plat.h"
 
@@ -473,38 +472,48 @@ void asp_mix_level( const int32_t *pcm, int64_t n, int64_t *mix, int ol, int orr
     }
   }
 
+/* the shift that brings a loop of this peak (peak to peak) down to fit 32 bits */
+static int fit_shift( uint64_t peak )
+  {
+  int msb = 0;
+
+  for( uint64_t p = peak | 1; p; p >>= 1 )
+    msb++; /* 64 - clz( peak | 1 ) */
+  return msb > 30 ? msb - 30 : 0;
+  }
+
+/* v held between -top - 1 and top */
+static int64_t hold( int64_t v, int64_t top )
+  {
+  return v > top ? top : v < -top - 1 ? -top - 1 : v;
+  }
+
+/* far above any output sample, even after a fade's smallest share of it (1 / ASP_TICK), yet small enough that
+   the difference of two of these times ASP_TICK fits 64 bits */
+#define FADE_TOP ( ( (int64_t)1 << 48 ) - 1 )
+
+/* one sample on its way from the old shift to the new: frame i (from 1) of n. a straight line between the sample at the
+   one shift and at the other, in whole numbers; at i = n it is exactly the sample at the new shift */
+static int64_t fade( int64_t sam, int old, int sh, int64_t i, int64_t n )
+  {
+  int64_t a = hold( sam >> old, FADE_TOP ), b = hold( sam >> sh, FADE_TOP );
+
+  return a + ( b - a ) * i / n;
+  }
+
 // make output samples from mix, shifted down by as much as the peak needs; returns the new peak
 uint64_t asp_mix_out( uint64_t peak, int32_t *pcm, int64_t n, const int64_t *mix, int *shift )
   {
-  int msb = 0, sh, old;
-  uint64_t p = peak | 1;
-  while( p )
-    {
-    msb++;
-    p >>= 1;
-    } /* 64 - clz( peak | 1 ) */
-
-  sh = msb > 30 ? msb - 30 : 0; /* how far the loop must come down to fit */
-  old = shift ? *shift : sh;
-  double s0 = ldexp( 1.0, -old ), s1 = ldexp( 1.0, -sh );
-
+  int sh = fit_shift( peak ), old = shift ? *shift : sh;
   int64_t min = 0, max = 0;
+
   for( int64_t i = 0; i < 2 * n; i++ )
     {
-    int64_t sam = mix[i], v;
-    if( old == sh )
-      v = sam >> sh; /* steady: exact, as asp4 */
-    else
-      {
-      /* the shift has changed, a step of 6 dB or more: fade from the old scale to the new across this tick */
-      double sc = s0 + ( s1 - s0 ) * ( (double)( i / 2 + 1 ) / (double)n ), d = (double)sam * sc;
-      v = (int64_t)( d < 0 ? d - 0.5 : d + 0.5 );
-      }
-    if( v > 2147483647 )
-      v = 2147483647;
-    else if( v < -2147483647 - 1 )
-      v = -2147483647 - 1;
+    /* steady: exact, as asp4. if the shift has changed, a step of 6 dB or more: fade across this tick */
+    int64_t v = old == sh ? mix[i] >> sh : fade( mix[i], old, sh, i / 2 + 1, n );
+    v = hold( v, INT32_MAX );
     pcm[i] = (int32_t)v;
+
     if( i == 0 )
       min = max = v;
     if( v < min )
@@ -512,6 +521,7 @@ uint64_t asp_mix_out( uint64_t peak, int32_t *pcm, int64_t n, const int64_t *mix
     else if( v > max )
       max = v;
     }
+
   if( shift )
     *shift = sh;
   return (uint64_t)( max - min ) > peak ? (uint64_t)( max - min ) : peak;
