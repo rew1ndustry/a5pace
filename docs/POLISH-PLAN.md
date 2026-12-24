@@ -35,7 +35,7 @@ One group per thread, each with its headers:
 - 3.1a: `aspace_main.c`, `ctlsrv.c`, `simedge.h` (done 2026-12-23, with `ctlsrv.h`)
 - 3.1b: `aspstore.c`, `aspengine.c`, `asptank.c`, `aspchip.c`, `takefile.c`, `keeper.c`, both codecs, `flacio.c`, `sha256.c` (done 2026-12-23, with their headers and `plat.h`)
 - 3.1c: `a5hell.c`, `a5map.c`, `a5term.c`, `a5mixer.c`, `a5web.c`, `ctlclient.c` (done 2026-12-23, with their headers)
-- 3.1d: the other `a5*.c` tools, `clicklib.c`, `gate.c`, `gatesim.c`, `sync.c`, `settings.c`, `asppeaks.c`, and both `*_cli.c`
+- 3.1d: the other `a5*.c` tools, `clicklib.c`, `gate.c`, `gatesim.c`, `sync.c`, `settings.c`, `asppeaks.c`, and both `*_cli.c` (done 2026-12-23, with their headers and `aspflac.c`)
 - 3.1e: `tests/*.c` and `tools/*.c`
 
 Leave `a5droid.c` alone: it does not compile here, so it cannot be proved.

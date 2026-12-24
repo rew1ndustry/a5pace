@@ -10,29 +10,70 @@
 #include <unistd.h>
 #include "ctlclient.h"
 
-static void show( const char *l, void *u ) { (void)u; puts( l ); }
+// print one line of a reply
+static void show( const char *l, void *u )
+  {
+  (void)u;
+  puts( l );
+  }
 
+// connect (starting the space first if asked), send the command, and print what comes back
 int main( int argc, char **argv )
   {
-  int start = argc > 1 && ! strcmp( argv[1], "--start" );          /* a5control --start DIR CMD...: start the space first if it is not running */
-  if( start ) { argv++; argc--; }
-  if( argc < 2 ) { fprintf( stderr, "usage: a5control [--start] DIR [COMMAND...]\n" ); return 2; }
+  int start =
+      argc > 1 &&
+      ! strcmp( argv[1], "--start" ); /* a5control --start DIR CMD...: start the space first if it is not running */
+  if( start )
+    {
+    argv++;
+    argc--;
+    }
+
+  if( argc < 2 )
+    {
+    fprintf( stderr, "usage: a5control [--start] DIR [COMMAND...]\n" );
+    return 2;
+    }
+
   int fd = ctlc_connect( argv[1] );
   if( fd < 0 && start )
     {
-    char l[1300]; snprintf( l, sizeof l, "a5start '%s' >&2", argv[1] );
-    if( system( l ) == 0 ) fd = ctlc_connect( argv[1] );
+    char l[1300];
+    snprintf( l, sizeof l, "a5start '%s' >&2", argv[1] );
+    if( system( l ) == 0 )
+      fd = ctlc_connect( argv[1] );
     }
-  if( fd < 0 ) { fprintf( stderr, "a5control: %s is not running (no control port)\n", argv[1] ); return 1; }
+  if( fd < 0 )
+    {
+    fprintf( stderr, "a5control: %s is not running (no control port)\n", argv[1] );
+    return 1;
+    }
+
   char line[1000] = "LINE";
-  if( argc > 2 ) { line[0] = 0; for( int i = 2; i < argc; i++ ) { if( i > 2 ) strcat( line, " " ); strncat( line, argv[i], sizeof line - strlen( line ) - 2 ); } }
+  if( argc > 2 )
+    {
+    line[0] = 0;
+    for( int i = 2; i < argc; i++ )
+      {
+      if( i > 2 )
+        strcat( line, " " );
+      strncat( line, argv[i], sizeof line - strlen( line ) - 2 );
+      }
+    }
+
   int rc = ctlc_cmd( fd, line, show, NULL );
   if( rc == 0 && ! strcasecmp( line, "WATCH" ) )
     {
-    char b[1200]; int r;
+    char b[1200];
+    int r;
     fflush( stdout );
-    while( ( r = ctlc_readline( fd, b, sizeof b, -1 ) ) > 0 ) { puts( b ); fflush( stdout ); }
+    while( ( r = ctlc_readline( fd, b, sizeof b, -1 ) ) > 0 )
+      {
+      puts( b );
+      fflush( stdout );
+      }
     }
+
   close( fd );
   return rc < 0 ? 1 : rc;
   }
