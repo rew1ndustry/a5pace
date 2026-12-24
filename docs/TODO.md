@@ -91,3 +91,7 @@ Not built:
 ## Comping (user)
 
 A working prototype is in `tools/comping/`; the method, the user's rules and the ideas for an `a5comp` tool are in docs/COMPING.md.
+
+## A damaged take file on a stopped space
+
+Found in the review of POLISH-PLAN 3.2, and older than it. If a take's own file is damaged part way through, `a5click --clear` can leave the loop part changed, and `a5rebuild` fails on the same file. To decide: should `a5rebuild` leave such a take out, and say so?

@@ -40,7 +40,7 @@ One group per thread, each with its headers:
 
 Leave `a5droid.c` alone: it does not compile here, so it cannot be proved.
 
-**3.2 Remove the second way of doing things.** Done 2026-12-23, see the end of `DESIGN-NOTES.md`.
+**3.2 Remove the second way of doing things.** Done and reviewed 2026-12-23, see the end of `DESIGN-NOTES.md`.
 
 **3.3 One copy of each helper.** Sonnet.
 
@@ -49,12 +49,22 @@ Leave `a5droid.c` alone: it does not compile here, so it cannot be proved.
 - One `running` (now in `a5click`, `a5import`, `a5recover` and `a5rebuild`).
 - One function in `keeper.c` that queues a job (now written out three times).
 
+What was found on 2026-12-23, so there is no need to look again:
+
+- `running` is the same, word for word, in all four files.
+- The whole-number reader is the same in five files: `json_num` in `a5click`, `a5export`, `a5import` and `aspace_main`, and `jnum` in `a5recover`.
+- `jnum` in `aspace_main` is a different function: it returns a double. It needs a name of its own.
+- `num_after` in `aspengine` is not the same either: it takes the key with its quotes and colon, and accepts a number in quotes. Compare before joining it to the others.
+- `a5hell` and `aspcore` have 12 lines that look for a key with `strstr`.
+- `mkdir_p` does the same in all three files, but `keeper` ignores the result, and the path buffers are 1024, 1200 and 1300 bytes. Keep the largest.
+- In `keeper.c` the three are `asp_keeper_spare`, `asp_keeper_place` and `asp_keeper_settle`. From the lock to the unlock they are the same.
+
 **3.4 Correct the docs.** Sonnet.
 
 - `SHELL.md`, `EDGE.md` and `aspcore.h` still describe a dirty flag or a rebuild.
 - `aspace.h` and `examples/embed.c` give `loop.d64` in the space, where a5pace keeps it in `cache/`.
 - `aspchip.h` and `aspcore.c` point to the "Moves rule" in `CLAUDE.md`, which is now in `DESIGN-NOTES.md`.
-- `a5recover` says the loop will be rebuilt at the next start. It has already done it.
+- `a5recover` says the loop will be rebuilt at the next start. It has already done it. (`a5click` and `a5import` are corrected.)
 - Lay every Markdown file out to the rules in nut's own `CLAUDE.md`, and look at how it renders.
 
 **3.5** Done 2026-12-23: all branches merged into main, old local branches deleted.
