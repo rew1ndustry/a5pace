@@ -97,3 +97,22 @@ The moves rule and chip model (nut, firm), and the project status notes as they 
 - A take's file goes to the keeper only when the rows that say where it is are in.
 - `ASP_SCRIBE_PAUSE_MS` makes the scribe slow, for tests.
 - Tests: `test_faults` kills a run with `kill -9` at five moments while the scribe is behind, and compares the loop with one made anew. `test_golden` plays its second performance through the queue.
+
+## Takes are read ahead (POLISH-PLAN 4.3b, 2026-12-23)
+
+- `reader.h/.c` is a thread that reads and decodes the takes of the moves that have begun, up to 3 chips ahead of the loop (`ASP_AHEAD`, 77 kB each).
+- It decides nothing. When a move begins, and which chips it visits, is settled as before. A chip that is not ready is waited for, so a started move is never cut short and what comes out is the same to the sample.
+- The first chip of a move is still read in the loop, and its file opened there.
+- It rests during a tick, except for what the loop is waiting for: on a board with one processor the tick comes first.
+- If the thread cannot start, the moves read for themselves.
+- Measured on nut's PC, 64 loop-long takes of noise put in and then taken out, an 8 second loop, one run each:
+
+| | mean tick in | worst tick in | mean tick out | worst tick out |
+| --- | --- | --- | --- | --- |
+| before 4.3 | 19.1 ms | 67 ms | 16.3 ms | 99 ms |
+| with the queue | 14.4 ms | 48 ms | 13.6 ms | 42 ms |
+| and read ahead | 8.8 ms | 62 ms | 8.8 ms | 35 ms |
+
+- The worst tick is a single reading and varies from run to run. It is the tick in which all 64 moves begin.
+- Not measured on a cubieboard.
+- Tests: `test_job` compares the two ways of reading, visit by visit. `test_golden` gives the same sums.

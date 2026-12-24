@@ -10,6 +10,7 @@
 #include "aspengine.h"
 #include "aspjson.h"
 #include "gate.h"
+#include "reader.h"
 #include "asppeaks.h"
 #include "takefile.h"
 #include "settings.h"
@@ -42,6 +43,7 @@ typedef struct
 typedef struct
   {
   AspJob *job;
+  AspAhead *ahead; /* set: the job is being read ahead, and is the reader's (NULL: it is read here) */
   AspPlace from, to;
   int osrc, nsrc;
   int64_t id, row;
@@ -102,6 +104,7 @@ struct AspCore
   /* level moves, run in order, a slice a tick */
   Move *mv;
   int nmv, capmv;
+  AspReader *reader; /* reads the takes of the moves that have begun ahead of them */
   /* the loop being played: the window of chips, the peak, the output (a5tick.h). win is the window's memory, room for
      wcap chips; win_err: a chip that would not read has been logged */
   A5Tick tk;
@@ -428,6 +431,7 @@ AspCore *asp_core_open( AspStore *s, AspTank *t, const AspCoreCfg *cfg, char *er
 
   c->sync = asp_sync_new( &cfg->sync );
   c->phase = 0;
+  c->reader = asp_reader_start(); /* without it (no thread to be had) the moves read for themselves */
 
   Load ld = { c };
   asp_fold( s, -1, load_cb, &ld );
@@ -483,10 +487,21 @@ AspCore *asp_core_open( AspStore *s, AspTank *t, const AspCoreCfg *cfg, char *er
 static void mv_row( AspCore *c, Move *m );
 static void mv_gone( AspCore *c, Move *m );
 
+/* the move's file is closed */
+static void mv_shut( Move *m )
+  {
+  if( m->ahead )
+    asp_ahead_close( m->ahead );
+  else
+    asp_job_free( m->job );
+  m->ahead = NULL;
+  m->job = NULL;
+  }
+
 /* move i leaves the list in memory (its row in the store is left as it is) */
 static void mv_drop( AspCore *c, int i )
   {
-  asp_job_free( c->mv[i].job );
+  mv_shut( c->mv + i );
   free( c->mv[i].part );
   memmove( c->mv + i, c->mv + i + 1, ( --c->nmv - i ) * sizeof *c->mv );
   }
@@ -765,6 +780,23 @@ static void mv_give_up( AspCore *c )
     }
   }
 
+/* the move's share of chip k of the loop: into pcm, and described as an add (n is 0 if it has none there). 1 if that was
+   the last of the move, 0 more, -1 failed. the first is read here; those that follow are read ahead */
+static int mv_read( AspCore *c, Move *m, uint32_t k, int32_t *pcm, A5Add *d )
+  {
+  int r = 0;
+
+  if( m->ahead )
+    return asp_ahead_next( m->ahead, pcm, d );
+
+  memset( d, 0, sizeof *d );
+  if( asp_job_wants( m->job, c->size, k ) )
+    r = asp_job_cell( m->job, c->size, k, pcm, 2 * ASP_TICK, d, NULL );
+  if( r == 0 )
+    m->ahead = asp_ahead_open( c->reader, m->job, c->size, (uint32_t)( ( k + 1 ) % c->tk.chips ) );
+  return r;
+  }
+
 /* chip a, which is in the window, is visited by the move: its share goes on the list of adds */
 static void mv_visit( AspCore *c, Move *m, int64_t a )
   {
@@ -785,12 +817,12 @@ static void mv_visit( AspCore *c, Move *m, int64_t a )
 
   if( ! a5tick_chip( &c->tk, a ) )
     r = -1;
-  else if( asp_job_wants( m->job, c->size, (uint32_t)k ) )
+  else
     {
     if( c->nadd == A5T_ADDS )
       adds_done( c );
     A5Add *d = c->add + c->nadd;
-    r = asp_job_cell( m->job, c->size, (uint32_t)k, c->addpcm[c->nadd], 2 * ASP_TICK, d, NULL );
+    r = mv_read( c, m, (uint32_t)k, c->addpcm[c->nadd], d );
     if( r >= 0 && d->n > 0 )
       {
       d->at += a5tick_start( &c->tk, a );
@@ -815,8 +847,7 @@ static void mv_visit( AspCore *c, Move *m, int64_t a )
   if( r != 0 )
     {
     m->fin = 1;
-    asp_job_free( m->job ); /* its file is not needed again */
-    m->job = NULL;
+    mv_shut( m ); /* its file is not needed again */
     }
   }
 
@@ -1853,6 +1884,8 @@ int asp_core_tick( AspCore *c, const int32_t *in, int32_t *out )
   {
   if( c->phase == 0 && c->drain && c->nmv )
     drain_play( c );
+
+  asp_reader_rest( c->reader, 1 );
   if( c->phase == 0 )
     sync_tick( c, in, out );
   else
@@ -1862,6 +1895,7 @@ int asp_core_tick( AspCore *c, const int32_t *in, int32_t *out )
     c->m_in[ch] = rms_db( in, ch );
     c->m_out[ch] = rms_db( out, ch );
     }
+  asp_reader_rest( c->reader, 0 );
   c->tick++;
   return 0;
   }
@@ -2026,6 +2060,7 @@ int asp_core_close( AspCore *c )
     logf_( c, "moves_left", "{\"n\":%d}", c->nmv );
   while( c->nmv )
     mv_drop( c, c->nmv - 1 ); /* the store's list of moves says where they were: the next open goes on */
+  asp_reader_stop( c->reader );
 
   logf_( c, "core_close", "{}" );
 

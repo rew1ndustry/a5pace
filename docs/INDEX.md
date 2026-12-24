@@ -12,7 +12,7 @@ One line each. Written 2026-11-12 so that a later session need not scan the tree
 ## The core (a pure function over buffers, no clocks)
 
 - `a5tick.h/.c` the loop's part of a tick, whole numbers only: window of chips, adds, peak, output and its fade.
-- `aspcore.h/.c` the tick loop, host of `a5tick`: sync phase, play phase, chips to and from the file, moves/jobs, live feed, drain. `aspengine.*` the loop kept from the store (takes, placements, mix). `sync.*` the FSK round-trip hunt. `gate.*`, `gatesim.*` when sound starts.
+- `aspcore.h/.c` the tick loop, host of `a5tick`: sync phase, play phase, chips to and from the file, moves/jobs, live feed, drain. `aspengine.*` the loop kept from the store (takes, placements, mix). `reader.*` the thread that reads the takes of running moves ahead of the loop. `sync.*` the FSK round-trip hunt. `gate.*`, `gatesim.*` when sound starts.
 
 ## The library
 

@@ -40,7 +40,7 @@ CODEC_DEP    =
 CODEC_LIBS   = -lm
 endif
 
-LIBOBJ = build/codec_$(CODEC).o build/aspjson.o build/aspdir.o build/takefile.o build/keeper.o build/scribe.o build/flacio.o build/sha256.o build/aspstore.o build/a5tick.o build/asptank.o build/aspchip.o build/aspengine.o build/clicklib.o build/gate.o build/gatesim.o build/sync.o build/settings.o build/aspcore.o build/asppeaks.o
+LIBOBJ = build/codec_$(CODEC).o build/aspjson.o build/aspdir.o build/takefile.o build/keeper.o build/scribe.o build/flacio.o build/sha256.o build/aspstore.o build/a5tick.o build/asptank.o build/aspchip.o build/aspengine.o build/reader.o build/clicklib.o build/gate.o build/gatesim.o build/sync.o build/settings.o build/aspcore.o build/asppeaks.o
 # the library: everything a host needs, no main, no sockets, no audio device. see include/aspace.h
 build/libaspace.a: $(LIBOBJ)
 	@mkdir -p build
@@ -78,6 +78,9 @@ build/codec_$(CODEC).o: src/codec_$(CODEC).c $(CODEC_DEP) $(CODEC_STAMP)
 build/keeper.o: src/keeper.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(INC) $(SQL_CFLAGS) -c -o $@ $<
+build/reader.o: src/reader.c
+	@mkdir -p build
+	$(CC) $(CFLAGS) $(INC) -c -o $@ $<
 build/scribe.o: src/scribe.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(INC) -c -o $@ $<

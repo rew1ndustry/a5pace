@@ -4,6 +4,7 @@
 #include <unistd.h>
 #include <sys/resource.h>
 #include "aspengine.h"
+#include "reader.h"
 #include "takefile.h"
 
 static int fails;
@@ -124,6 +125,40 @@ static int stamped( AspTank *t, uint64_t seq )
     if( asp_tank_chip_read( t, k, &h, m ) || h.f.seq != seq )
       return 0;
   return 1;
+  }
+
+/* a job read ahead by the thread gives, visit by visit, just what it gives when it is read here. returns how the last visit
+   ended (1 done, -1 failed), or 0 if they differed */
+static int ahead_same( const char *path, int64_t loop )
+  {
+  static int32_t pa[2 * ASP_TICK], pb[2 * ASP_TICK];
+  AspPlace off = ASP_PLACE_OFF, on = { 1, 2, 0, 0, 0, 0 };
+  AspReader *r = asp_reader_start();
+  AspJob *here = asp_job_open( path, 12345, 0, -1, off, -1, on, -1 );
+  AspJob *there = asp_job_open( path, 12345, 0, -1, off, -1, on, -1 );
+  AspJob *left = asp_job_open( path, 12345, 0, -1, off, -1, on, -1 );
+  uint32_t chips = (uint32_t)( ( loop + ASP_TICK - 1 ) / ASP_TICK ), k = asp_job_first_chip( here, loop );
+  AspAhead *a = asp_ahead_open( r, there, loop, k ), *b = asp_ahead_open( r, left, loop, k );
+  int rc = 0, good = a && b;
+
+  for( int i = 0; good && ! rc && i < 1000; i++, k = ( k + 1 ) % chips )
+    {
+    A5Add da = { 0 }, db = { 0 };
+    asp_reader_rest( r, i % 3 == 0 ); /* what is waited for is read even in a rest */
+    if( asp_job_wants( here, loop, k ) )
+      rc = asp_job_cell( here, loop, k, pa, 2 * ASP_TICK, &da, NULL );
+    good = asp_ahead_next( a, pb, &db ) == rc;
+    if( rc >= 0 )
+      good = good && da.n == db.n && da.at == db.at && da.ch == db.ch &&
+             ! memcmp( &da.from, &db.from, sizeof da.from ) && ! memcmp( &da.to, &db.to, sizeof da.to ) &&
+             ! memcmp( pa, pb, (size_t)( da.n * da.ch ) * 4 );
+    }
+
+  asp_ahead_close( a );
+  asp_ahead_close( b ); /* one is let go before its end */
+  asp_reader_stop( r );
+  asp_job_free( here );
+  return good ? rc : 0;
   }
 
 /* jobs and moves against a plain model of the loop, sample for sample */
@@ -498,6 +533,17 @@ int main( void )
   AspTakeState ps;
   asp_parse_state( "{\"status\":\"mix\",\"lev\":[\"1\",\"-\"],\"flip\":1,\"peak\":777,\"len\":55}", &ps );
   CHECK( ps.l == 1 && ps.r == ASP_LEV_OFF && ps.flip == 1 && ps.peak == 777 && ps.len == 55 );
+
+    { /* read ahead: a take that wraps, one longer than the loop, and one whose file is cut short */
+    char tp[1200], cut[1200];
+    CHECK( asp_take_path( s, &a, tp, sizeof tp ) == 0 );
+    CHECK( ahead_same( tp, LOOP ) == 1 );
+    CHECK( ahead_same( tp, 23456 ) == 1 );
+    snprintf( cut, sizeof cut, "%s/cut.a5t", dir );
+    snprintf( cmd, sizeof cmd, "head -c 60000 %.300s > %.300s", tp, cut );
+    CHECK( system( cmd ) == 0 );
+    CHECK( ahead_same( cut, LOOP ) == -1 );
+    }
 
   asp_tank_close( t );
   asp_close( s );

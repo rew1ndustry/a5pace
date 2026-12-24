@@ -65,17 +65,14 @@ Leave `a5droid.c` alone: it does not compile here, so it cannot be proved.
 
 **4.2b The gate's fade in shifts.** Done 2026-12-23, see the end of `DESIGN-NOTES.md`.
 
-**4.3 Move slow work out of the loop.** Opus.
-
-- 4.3a Rows of the store go through a queue. Done 2026-12-23, see the end of `DESIGN-NOTES.md`.
-- 4.3b A reader thread decodes the takes of the running moves ahead of time.
+**4.3 Move slow work out of the loop.** Done 2026-12-23, see the end of `DESIGN-NOTES.md`. Rows of the store go through a queue (4.3a), and a thread reads the takes of running moves ahead (4.3b).
 
 **4.4 Answer shells outside the loop.** Opus.
 
 - With 60,000 log events, `HISTORY 200` held the loop for about 0.7 s, over three ticks. The load meter does not show this.
 - A shell that cannot keep up is dropped, not waited for. Now it can hold the loop for 200 ms.
 
-**4.5 Bound the worst tick.** After 4.3, measure again. Before the limit of 64 moves, wiping 300 loop-long takes while draining reached 98% of a tick on nut's PC. A cubieboard would overrun.
+**4.5 Bound the worst tick.** Measured after 4.3 with 64 loop-long takes: the worst tick is now the one in which they all begin, because each move opens its file and reads its first chip in the loop. Opening files a few chips early would spread that. Before the limit of 64 moves, wiping 300 loop-long takes while draining reached 98% of a tick on nut's PC. A cubieboard would overrun.
 
 **For an FPGA:** `a5tick` is the part that could move. The window is about 1.7 MB at a 0.63 s round trip and a 20 s loop is about 15 MB, so it needs external RAM. The gate and sync use floating point, and could stay on a small processor beside it.
 
