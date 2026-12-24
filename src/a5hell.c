@@ -18,6 +18,7 @@
 #include <signal.h>
 #include "ctlclient.h"
 #include "a5mixer.h"
+#include "aspjson.h"
 #include <ctype.h>
 #include "a5term.h"
 #include "a5map.h"
@@ -55,15 +56,6 @@ static void quiet( const char *l, void *u )
     snprintf( events[nev++ % EV], 220, "%.200s", l );
   }
 
-// a number out of a line of JSON, d if the key is not there
-static double jfld( const char *j, const char *key, double d )
-  {
-  char q[48];
-  snprintf( q, sizeof q, "\"%s\":", key );
-  const char *p = strstr( j, q );
-  return p ? atof( p + strlen( q ) ) : d;
-  }
-
 /* the middle of the screen: the log as it happens, in words, and only what matters */
 static int pretty( const char *line, char *out, size_t n )
   {
@@ -86,22 +78,21 @@ static int pretty( const char *line, char *out, size_t n )
 
   if( ! strcmp( t, "end" ) )
     {
-    const char *pk = strstr( json, "\"peak_db\":[" );
-    double a = pk ? atof( pk + 11 ) : 0, b = pk && strchr( pk + 11, ',' ) ? atof( strchr( pk + 11, ',' ) + 1 ) : a;
-    snprintf( out, n, "recorded: iteration %d at %ds, %.1f s long, peak %.0f dB%s", (int)jfld( json, "iter", 0 ),
-              (int)jfld( json, "off", 0 ), jfld( json, "len", 0 ) / 48000.0, a > b ? a : b,
-              jfld( json, "mono", 0 ) > 0 ? ", mono" : "" );
+    snprintf( out, n, "recorded: iteration %d at %ds, %.1f s long, peak %.0f dB%s",
+              (int)asp_json_real( json, "iter", 0 ), (int)asp_json_real( json, "off", 0 ),
+              asp_json_real( json, "len", 0 ) / 48000.0, asp_json_louder( json, "peak_db" ),
+              asp_json_real( json, "mono", 0 ) > 0 ? ", mono" : "" );
     }
   else if( ! strcmp( t, "discarded" ) )
-    snprintf( out, n, "ignored a %s (%.1f s)", strstr( json, "\"bump\"" ) ? "bump" : "sound too quiet to keep",
-              jfld( json, "len", 0 ) / 48000.0 );
+    snprintf( out, n, "ignored a %s (%.1f s)", asp_json_is( json, "why", "bump" ) ? "bump" : "sound too quiet to keep",
+              asp_json_real( json, "len", 0 ) / 48000.0 );
   else if( ! strcmp( t, "wipe" ) )
-    snprintf( out, n, "wiped %d take(s) out of the loop", (int)jfld( json, "takes", 0 ) );
+    snprintf( out, n, "wiped %d take(s) out of the loop", (int)asp_json_real( json, "takes", 0 ) );
   else if( ! strcmp( t, "reverted" ) )
-    snprintf( out, n, "went back to log point %d: %d take(s) in the loop", (int)jfld( json, "to", 0 ),
-              (int)jfld( json, "takes", 0 ) );
+    snprintf( out, n, "went back to log point %d: %d take(s) in the loop", (int)asp_json_real( json, "to", 0 ),
+              (int)asp_json_real( json, "takes", 0 ) );
   else if( ! strcmp( t, "sync_found" ) )
-    snprintf( out, n, "synced: round trip %.0f ms", jfld( json, "frames", 0 ) / 48.0 );
+    snprintf( out, n, "synced: round trip %.0f ms", asp_json_real( json, "frames", 0 ) / 48.0 );
   else if( ! strcmp( t, "sync_start" ) || ! strcmp( t, "resync" ) )
     snprintf( out, n, "syncing..." );
   else if( ! strcmp( t, "sync_failed" ) )
@@ -112,15 +103,16 @@ static int pretty( const char *line, char *out, size_t n )
     snprintf( out, n, "live: recording" );
   else if( ! strcmp( t, "settings" ) )
     {
-    const char *pf = strstr( json, "\"profile\":\"" );
-    snprintf( out, n, "profile %.*s", pf ? (int)strcspn( pf + 11, "\"" ) : 0, pf ? pf + 11 : "" );
+    char pf[64] = "";
+    asp_json_str( json, "profile", pf, sizeof pf );
+    snprintf( out, n, "profile %s", pf );
     }
   else if( ! strcmp( t, "automix" ) )
     snprintf( out, n, "mode: %s",
-              jfld( json, "mode", 0 ) == 1   ? "overlap"
-              : jfld( json, "mode", 0 ) == 2 ? "swap"
-              : jfld( json, "mode", 0 ) == 3 ? "keep (recorded, not put into the loop)"
-                                             : "loop" );
+              asp_json_real( json, "mode", 0 ) == 1   ? "overlap"
+              : asp_json_real( json, "mode", 0 ) == 2 ? "swap"
+              : asp_json_real( json, "mode", 0 ) == 3 ? "keep (recorded, not put into the loop)"
+                                                      : "loop" );
   else if( ! strcmp( t, "gate" ) )
     {
     if( strstr( json, "learnt" ) )
@@ -133,11 +125,11 @@ static int pretty( const char *line, char *out, size_t n )
   else if( ! strcmp( t, "error" ) )
     snprintf( out, n, "error: %.200s", json );
   else if( ! strcmp( t, "undo" ) )
-    snprintf( out, n, "undone: %d take(s) out, %d back in", (int)jfld( json, "takes", 0 ),
-              (int)jfld( json, "back", 0 ) );
+    snprintf( out, n, "undone: %d take(s) out, %d back in", (int)asp_json_real( json, "takes", 0 ),
+              (int)asp_json_real( json, "back", 0 ) );
   else if( ! strcmp( t, "restore" ) )
-    snprintf( out, n, "put back as at log point %d: %d take(s) changed", (int)jfld( json, "to", 0 ),
-              (int)jfld( json, "changed", 0 ) );
+    snprintf( out, n, "put back as at log point %d: %d take(s) changed", (int)asp_json_real( json, "to", 0 ),
+              (int)asp_json_real( json, "changed", 0 ) );
   else if( ! strcmp( t, "click_added" ) )
     snprintf( out, n, "click track added" );
   else
@@ -236,8 +228,8 @@ static void map_update( int cmd, int h )
 
   if( st[0] )
     {
-    double lf = jfld( st, "loop_frames", 0 );
-    mcur = (long)jfld( st, "iter", 0 );
+    double lf = asp_json_real( st, "loop_frames", 0 );
+    mcur = (long)asp_json_real( st, "iter", 0 );
     if( lf >= 9600 )
       loopT = (int)( lf / 9600 );
     }
@@ -762,16 +754,7 @@ int main( int argc, char **argv )
     {
     char st[1500] = "";
     ctlc_cmd( cmd, "STATE", keep_state, st );
-    const char *n = strstr( st, "\"name\":\"" );
-    if( n )
-      {
-      n += 8;
-      size_t l = strcspn( n, "\"" );
-      if( l > 99 )
-        l = 99;
-      memcpy( space, n, l );
-      space[l] = 0;
-      }
+    asp_json_str( st, "name", space, sizeof space );
     }
 
   term_config( dim );

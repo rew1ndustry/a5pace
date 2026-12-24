@@ -1,14 +1,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <errno.h>
 #include <fcntl.h>
 #include <unistd.h>
-#include <sys/stat.h>
 #include <time.h>
 #include <pthread.h>
 #include "sqlite3.h"
 #include "keeper.h"
+#include "aspdir.h"
 
 typedef struct Job
   {
@@ -43,21 +42,6 @@ static void sync_fd_of( const char *path, int dir )
   else
     fdatasync( fd );
   close( fd );
-  }
-
-// make a folder and any missing parents
-static void mkdir_p( const char *path )
-  {
-  char tmp[1200], *p;
-  snprintf( tmp, sizeof tmp, "%s", path );
-  for( p = tmp + 1; *p; p++ )
-    if( *p == '/' )
-      {
-      *p = 0;
-      mkdir( tmp, 0777 );
-      *p = '/';
-      }
-  mkdir( tmp, 0777 );
   }
 
 /* the file, the directory it is in, and the one above (a new directory is a new entry there) */
@@ -121,7 +105,7 @@ static void *keep_main( void *u )
         if( ( sl = strrchr( d, '/' ) ) )
           {
           *sl = 0;
-          mkdir_p( d );
+          asp_dir_make( d );
           }
         fd = open( j->path, O_WRONLY | O_CREAT | O_EXCL, 0644 );
         if( fd >= 0 )
@@ -149,7 +133,7 @@ static void *keep_main( void *u )
         if( ( sl = strrchr( d, '/' ) ) )
           {
           *sl = 0;
-          mkdir_p( d );
+          asp_dir_make( d );
           }
         /* never over a file that is there: it may be a recording a killed run left, waiting for a5recover. (only this thread places
            files, so nothing can come between the look and the rename.) told as a negative tag: it did not get there */
@@ -226,6 +210,19 @@ AspKeeper *asp_keeper_start( const char *db, int period_ms )
   return k;
   }
 
+// put a job at the end of the queue and wake the thread
+static void queue( AspKeeper *k, Job *j )
+  {
+  pthread_mutex_lock( &k->mu );
+  if( k->tail )
+    k->tail->next = j;
+  else
+    k->head = j;
+  k->tail = j;
+  pthread_cond_signal( &k->cv );
+  pthread_mutex_unlock( &k->mu );
+  }
+
 // queue the making of an empty spare file
 void asp_keeper_spare( AspKeeper *k, const char *path )
   {
@@ -235,14 +232,7 @@ void asp_keeper_spare( AspKeeper *k, const char *path )
   j->spare = 1;
   snprintf( j->path, sizeof j->path, "%s", path );
 
-  pthread_mutex_lock( &k->mu );
-  if( k->tail )
-    k->tail->next = j;
-  else
-    k->head = j;
-  k->tail = j;
-  pthread_cond_signal( &k->cv );
-  pthread_mutex_unlock( &k->mu );
+  queue( k, j );
   }
 
 // take a spare file made earlier, if there is one
@@ -270,14 +260,7 @@ void asp_keeper_place( AspKeeper *k, int64_t tag, const char *from, const char *
   snprintf( j->path, sizeof j->path, "%s", to );
   snprintf( j->from, sizeof j->from, "%s", from );
 
-  pthread_mutex_lock( &k->mu );
-  if( k->tail )
-    k->tail->next = j;
-  else
-    k->head = j;
-  k->tail = j;
-  pthread_cond_signal( &k->cv );
-  pthread_mutex_unlock( &k->mu );
+  queue( k, j );
   }
 
 // queue a file, already in place, to be synced
@@ -289,14 +272,7 @@ void asp_keeper_settle( AspKeeper *k, int64_t tag, const char *path )
   j->tag = tag;
   snprintf( j->path, sizeof j->path, "%s", path );
 
-  pthread_mutex_lock( &k->mu );
-  if( k->tail )
-    k->tail->next = j;
-  else
-    k->head = j;
-  k->tail = j;
-  pthread_cond_signal( &k->cv );
-  pthread_mutex_unlock( &k->mu );
+  queue( k, j );
   }
 
 // collect the tags of finished jobs; returns how many

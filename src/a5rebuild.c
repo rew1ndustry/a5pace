@@ -14,10 +14,10 @@
 #define _POSIX_C_SOURCE 200809L
 #include <stdio.h>
 #include <string.h>
-#include <signal.h>
 #include <unistd.h>
 #include "aspstore.h"
 #include "aspengine.h"
+#include "aspdir.h"
 #include "asppeaks.h"
 #include <sqlite3.h>
 #include "schema_sql.h"
@@ -164,20 +164,6 @@ static int check_sql( const char *dir )
   return bad ? -1 : 0;
   }
 
-// is a space running on this folder: its ctl file names a live process
-static int running( const char *dir )
-  {
-  char p[1200];
-  int port, pid;
-  snprintf( p, sizeof p, "%s/ctl", dir );
-  FILE *f = fopen( p, "r" );
-  if( ! f )
-    return 0;
-  int ok = fscanf( f, "%d %d", &port, &pid ) == 2;
-  fclose( f );
-  return ok && kill( pid, 0 ) == 0;
-  }
-
 static const char *HELP = "usage: a5rebuild DIR [--sql] [--tank [FILE]]\n"
                           "the last resort when a space's files are damaged. the space must not be running.\n"
                           "  --sql          check session.db: integrity, then every table against the schema. the "
@@ -232,7 +218,7 @@ int main( int argc, char **argv )
   if( ! do_sql && ! do_tank )
     do_sql = do_tank = 1;
 
-  if( running( dir ) )
+  if( asp_dir_running( dir ) )
     {
     fprintf( stderr, "a5rebuild: %s is running; stop it first\n", dir );
     return 2;

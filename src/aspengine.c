@@ -2,6 +2,7 @@
 #include <string.h>
 #include <ctype.h>
 #include "aspengine.h"
+#include "aspjson.h"
 #include "flacio.h"
 #include "takefile.h"
 #include "aspstore.h"
@@ -546,18 +547,6 @@ static int lev_of( const char *s, const char *end )
   return atoi( b );
   }
 
-// the number after key in a JSON string, or dflt
-static int64_t num_after( const char *j, const char *key, int64_t dflt )
-  {
-  const char *p = strstr( j, key );
-  if( ! p )
-    return dflt;
-  p += strlen( key );
-  if( *p == '"' )
-    p++;
-  return ( isdigit( (unsigned char)*p ) || *p == '-' ) ? atoll( p ) : dflt;
-  }
-
 // read a take's state JSON into an AspTakeState
 void asp_parse_state( const char *j, AspTakeState *st )
   {
@@ -570,14 +559,7 @@ void asp_parse_state( const char *j, AspTakeState *st )
   st->len = -1;
   st->gsh = st->pan = st->mixed = 0;
 
-  if( ( p = strstr( j, "\"status\":\"" ) ) )
-    {
-    int n = 0;
-    p += 10;
-    while( *p && *p != '"' && n < 7 )
-      st->status[n++] = *p++;
-    st->status[n] = 0;
-    }
+  asp_json_str( j, "status", st->status, sizeof st->status );
 
   if( ( p = strstr( j, "\"lev\":[" ) ) )
     {
@@ -589,15 +571,15 @@ void asp_parse_state( const char *j, AspTakeState *st )
       }
     }
 
-  st->gone = num_after( j, "\"gone\":", 0 );
-  st->flip = (int)num_after( j, "\"flip\":", 0 );
-  st->mono = (int)num_after( j, "\"mono\":", 0 );
-  st->src = (int)num_after( j, "\"src\":", 0 );
-  st->peak = num_after( j, "\"peak\":", -1 );
-  st->len = num_after( j, "\"len\":", -1 );
-  st->mixed = (int)num_after( j, "\"mixed\":", 0 );
-  st->gsh = (int)num_after( j, "\"gsh\":", 0 );
-  st->pan = (int)num_after( j, "\"pan\":", 0 );
+  st->gone = asp_json_int( j, "gone", 0 );
+  st->flip = (int)asp_json_int( j, "flip", 0 );
+  st->mono = (int)asp_json_int( j, "mono", 0 );
+  st->src = (int)asp_json_int( j, "src", 0 );
+  st->peak = asp_json_int( j, "peak", -1 );
+  st->len = asp_json_int( j, "len", -1 );
+  st->mixed = (int)asp_json_int( j, "mixed", 0 );
+  st->gsh = (int)asp_json_int( j, "gsh", 0 );
+  st->pan = (int)asp_json_int( j, "pan", 0 );
   }
 
 typedef struct
@@ -694,8 +676,8 @@ static int settle_moves( AspStore *s )
 /* the loop file made anew from the store */
 int asp_rebuild_file( AspStore *s, const char *path, char *err, int errn )
   {
-  const char *d = asp_descriptor( s ), *p = d ? strstr( d, "\"loop\":" ) : NULL;
-  long long frames = p ? atoll( p + 7 ) : 0;
+  const char *d = asp_descriptor( s );
+  int64_t frames = d ? asp_json_int( d, "loop", 0 ) : 0;
   if( frames <= 0 )
     {
     snprintf( err, errn, "no loop length in the session" );

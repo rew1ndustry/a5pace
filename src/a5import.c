@@ -10,33 +10,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <signal.h>
 #include "clicklib.h"
 #include "aspengine.h"
+#include "aspdir.h"
+#include "aspjson.h"
 #include "ctlclient.h"
-
-// the integer after "key": in our JSON, or d when it is not there
-static int64_t json_num( const char *j, const char *key, int64_t d )
-  {
-  char k[64];
-  snprintf( k, sizeof k, "\"%s\":", key );
-  const char *p = strstr( j, k );
-  return p ? atoll( p + strlen( k ) ) : d;
-  }
-
-// is a space running on this folder: its ctl file names a live process
-static int running( const char *dir )
-  {
-  char p[1200];
-  int port, pid;
-  snprintf( p, sizeof p, "%s/ctl", dir );
-  FILE *f = fopen( p, "r" );
-  if( ! f )
-    return 0;
-  int ok = fscanf( f, "%d %d", &port, &pid ) == 2;
-  fclose( f );
-  return ok && kill( pid, 0 ) == 0;
-  }
 
 static char reply[400];
 
@@ -110,7 +88,7 @@ int main( int argc, char **argv )
     }
 
   int64_t id = -1, iter = 0;
-  int fd = running( dir ) ? ctlc_connect( dir ) : -1;
+  int fd = asp_dir_running( dir ) ? ctlc_connect( dir ) : -1;
 
   if( fd >= 0 )
     {
@@ -141,7 +119,7 @@ int main( int argc, char **argv )
       return 1;
       }
 
-    int64_t loop = json_num( asp_descriptor( s ), "loop", 0 );
+    int64_t loop = asp_json_int( asp_descriptor( s ), "loop", 0 );
     snprintf( tp, sizeof tp, "%s/cache/loop.d64", dir );
     AspTank *t = asp_tank_open( tp, err, sizeof err );
     if( t && ( asp_tank_frames( t ) != loop ) )

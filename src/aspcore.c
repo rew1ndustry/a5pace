@@ -7,6 +7,7 @@
 #include <time.h>
 #include "aspcore.h"
 #include "aspengine.h"
+#include "aspjson.h"
 #include "gate.h"
 #include "asppeaks.h"
 #include "takefile.h"
@@ -247,27 +248,9 @@ static void load_cb( int64_t id, const char *json, void *u )
   AspTake k;
   if( id == 0 ) /* the settings live here (they are not a take) */
     {
-    const char *s = strstr( json, "\"settings\":\"" ), *p = strstr( json, "\"profile\":\"" );
-    if( p )
-      {
-      p += 11;
-      size_t l = strcspn( p, "\"" );
-      if( l > 63 )
-        l = 63;
-      memcpy( c->profile, p, l );
-      c->profile[l] = 0;
-      }
-    if( s )
-      {
-      s += 12;
-      size_t l = strcspn( s, "\"" );
-      if( l > 1099 )
-        l = 1099;
-      memcpy( c->settings, s, l );
-      c->settings[l] = 0;
-      if( c->started )
-        apply_text( c, c->settings );
-      }
+    asp_json_str( json, "profile", c->profile, sizeof c->profile );
+    if( asp_json_str( json, "settings", c->settings, sizeof c->settings ) && c->started )
+      apply_text( c, c->settings );
     return;
     }
 
@@ -297,14 +280,11 @@ static void load_cb( int64_t id, const char *json, void *u )
 
   if( t->gen ) /* the marker has to survive the state being rewritten */
     {
-    const char *g = strstr( json, "\"generated\":\"" ), *y = strstr( json, "\"style\":\"" );
-    int gl = g ? (int)strcspn( g + 13, "\"" ) : 0, yl = y ? (int)strcspn( y + 9, "\"" ) : 0;
-    if( gl > 12 )
-      gl = 12;
-    if( yl > 24 )
-      yl = 24;
-    snprintf( t->gtail, sizeof t->gtail, ",\"generated\":\"%.*s\"%s%.*s%s", gl, g ? g + 13 : "",
-              yl ? ",\"style\":\"" : "", yl, y ? y + 9 : "", yl ? "\"" : "" );
+    char kind[13] = "", style[25] = "";
+    asp_json_str( json, "generated", kind, sizeof kind );
+    asp_json_str( json, "style", style, sizeof style );
+    snprintf( t->gtail, sizeof t->gtail, ",\"generated\":\"%s\"%s%s%s", kind, style[0] ? ",\"style\":\"" : "", style,
+              style[0] ? "\"" : "" );
     }
 
   if( t->in && t->peak < 0 && asp_take_peak( c->store, id, t->mono ? t->src : -1, &t->peak ) )
@@ -1202,7 +1182,7 @@ int asp_core_click_clear( AspCore *c )
   for( int i = 0; i < c->nlt; i++ )
     {
     LoopTake *t = c->lt + i;
-    if( ! t->in || ! strstr( t->gtail, "\"click\"" ) )
+    if( ! t->in || ! asp_json_is( t->gtail, "generated", "click" ) )
       continue;
     change( c, t, t->now, 0, "clear" );
     n++;
@@ -1304,12 +1284,7 @@ static void und_cb( int64_t seq, int64_t tick, const char *actor, const char *ty
   (void)actor;
   if( ! strcmp( type, "end" ) )
     {
-    int64_t it = 0, of = 0;
-    const char *p;
-    if( ( p = strstr( args, "\"iter\":" ) ) )
-      it = atoll( p + 7 );
-    if( ( p = strstr( args, "\"off\":" ) ) )
-      of = atoll( p + 6 );
+    int64_t it = asp_json_int( args, "iter", 0 ), of = asp_json_int( args, "off", 0 );
     d->active = 0;
     for( int i = 0; i < d->ns; i++ )
       if( d->iter[i] == it && d->off[i] == of )
@@ -1318,11 +1293,10 @@ static void und_cb( int64_t seq, int64_t tick, const char *actor, const char *ty
     }
   if( strcmp( type, "relevel" ) )
     return;
-  const char *p = strstr( args, "\"take\":" );
-  if( ! p )
+  int64_t id = asp_json_int( args, "take", -1 );
+  if( id < 0 )
     return;
-  int64_t id = atoll( p + 7 );
-  if( d->active && strstr( args, "\"why\":\"overlap\"" ) )
+  if( d->active && asp_json_is( args, "why", "overlap" ) )
     {
     if( d->nb < 64 )
       d->back[d->nb++] = id;

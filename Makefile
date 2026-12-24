@@ -40,7 +40,7 @@ CODEC_DEP    =
 CODEC_LIBS   = -lm
 endif
 
-LIBOBJ = build/codec_$(CODEC).o build/takefile.o build/keeper.o build/flacio.o build/sha256.o build/aspstore.o build/asptank.o build/aspchip.o build/aspengine.o build/clicklib.o build/gate.o build/gatesim.o build/sync.o build/settings.o build/aspcore.o build/asppeaks.o
+LIBOBJ = build/codec_$(CODEC).o build/aspjson.o build/aspdir.o build/takefile.o build/keeper.o build/flacio.o build/sha256.o build/aspstore.o build/asptank.o build/aspchip.o build/aspengine.o build/clicklib.o build/gate.o build/gatesim.o build/sync.o build/settings.o build/aspcore.o build/asppeaks.o
 # the library: everything a host needs, no main, no sockets, no audio device. see include/aspace.h
 build/libaspace.a: $(LIBOBJ)
 	@mkdir -p build
@@ -105,6 +105,12 @@ endif
 build/gate.o: src/gate.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(GATE_CFLAGS) $(INC) -c -o $@ $<
+build/aspjson.o: src/aspjson.c
+	@mkdir -p build
+	$(CC) $(CFLAGS) $(INC) -c -o $@ $<
+build/aspdir.o: src/aspdir.c
+	@mkdir -p build
+	$(CC) $(CFLAGS) $(INC) -c -o $@ $<
 build/asppeaks.o: src/asppeaks.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(INC) -c -o $@ $<
@@ -149,6 +155,9 @@ bin/test_store: tests/test_store.c $(LIBOBJ) $(SQL_OBJ)
 bin/asptank: src/asptank_cli.c $(LIBOBJ) $(SQL_OBJ)
 	@mkdir -p bin
 	$(CC) $(CFLAGS) $(INC) -o $@ $< $(LIBOBJ) $(SQL_OBJ) $(FLAC_LIBS) $(SQL_LIBS)
+bin/test_helpers: tests/test_helpers.c build/aspjson.o build/aspdir.o
+	@mkdir -p bin
+	$(CC) $(CFLAGS) $(INC) -o $@ tests/test_helpers.c build/aspjson.o build/aspdir.o
 bin/test_chip: tests/test_chip.c build/aspchip.o
 	@mkdir -p bin
 	$(CC) $(CFLAGS) $(INC) -o $@ tests/test_chip.c build/aspchip.o
@@ -229,9 +238,9 @@ bin/a5sdl: src/a5sdl.c build/ctlclient.o
 bin/a5web: src/a5web.c build/ctlclient.o build/a5mixer.o
 	@mkdir -p bin
 	$(CC) $(CFLAGS) $(INC) -o $@ src/a5web.c build/ctlclient.o build/a5mixer.o
-bin/a5hell: src/a5hell.c build/a5term.o build/a5map.o build/a5mixer.o build/ctlclient.o
+bin/a5hell: src/a5hell.c build/a5term.o build/a5map.o build/a5mixer.o build/ctlclient.o build/aspjson.o
 	@mkdir -p bin
-	$(CC) $(CFLAGS) $(INC) -o $@ src/a5hell.c build/a5term.o build/a5map.o build/a5mixer.o build/ctlclient.o
+	$(CC) $(CFLAGS) $(INC) -o $@ src/a5hell.c build/a5term.o build/a5map.o build/a5mixer.o build/ctlclient.o build/aspjson.o
 
 bin/test_mixparse: tests/test_mixparse.c build/a5mixer.o build/ctlclient.o
 	$(CC) $(CFLAGS) $(INC) -o $@ tests/test_mixparse.c build/a5mixer.o build/ctlclient.o
@@ -241,7 +250,7 @@ bin/test_gate: tests/test_gate.c build/gate.o
 	$(CC) $(CFLAGS) $(INC) -o $@ $< build/gate.o -lm
 
 # the tests, several at once (tests/run.sh; JOBS=1 for one at a time). each makes its own artist, not yours
-UNIT = test_chip test_codec test_takefile test_keeper test_job test_faults test_golden test_mixparse test_gate test_mix \
+UNIT = test_helpers test_chip test_codec test_takefile test_keeper test_job test_faults test_golden test_mixparse test_gate test_mix \
        test_store test_tank test_sync test_core
 ENDS = test_cal.sh test_runner.sh test_sdl.sh test_recover.sh test_start.sh test_export.sh test_import.sh test_web.sh \
        test_click.sh test_embed.sh test_rebuild.sh test_ur22c.py

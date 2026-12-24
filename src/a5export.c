@@ -37,21 +37,14 @@
 #include <fcntl.h>
 #include <sys/syscall.h>
 #include "aspengine.h"
+#include "aspdir.h"
+#include "aspjson.h"
 #include "asptank.h"
 #include "flacio.h"
 
 #define RATE 48000
 #define CHUNK 65536
 #define GEN_SERIES 90000 /* generated tracks (clicks, imported files) are numbered 90001, 90002 ... */
-
-// the integer after "key": in our JSON, or d when it is not there
-static int64_t json_num( const char *j, const char *key, int64_t d )
-  {
-  char k[64];
-  snprintf( k, sizeof k, "\"%s\":", key );
-  const char *p = strstr( j, k );
-  return p ? atoll( p + strlen( k ) ) : d;
-  }
 
 typedef struct
   {
@@ -139,21 +132,6 @@ static uint64_t fnv( uint64_t h, const void *p, size_t n )
     h *= 1099511628211ULL;
     }
   return h;
-  }
-
-// make a folder and any missing ones above it
-static int mkdir_p( const char *d )
-  {
-  char b[1300];
-  snprintf( b, sizeof b, "%s", d );
-  for( char *p = b + 1; *p; p++ )
-    if( *p == '/' )
-      {
-      *p = 0;
-      mkdir( b, 0777 );
-      *p = '/';
-      }
-  return mkdir( b, 0777 ) && errno != EEXIST ? -1 : 0;
   }
 
 /* the system trash if gio can; otherwise DIR/trash. returns 0 when the file is out of the way */
@@ -497,7 +475,7 @@ int main( int argc, char **argv )
     snprintf( pre, sizeof pre, "%.60s", prefix ? prefix : b && b[1] ? b + 1 : "a5" );
     }
 
-  int64_t loop = json_num( asp_descriptor( s ), "loop", 0 );
+  int64_t loop = asp_json_int( asp_descriptor( s ), "loop", 0 );
   if( ! loop )
     {
     fprintf( stderr, "a5export: no loop length in the session\n" );
@@ -593,7 +571,7 @@ int main( int argc, char **argv )
     return 0;
     }
 
-  if( mkdir_p( out ) )
+  if( asp_dir_make( out ) )
     {
     fprintf( stderr, "a5export: cannot make %s\n", out );
     return 1;

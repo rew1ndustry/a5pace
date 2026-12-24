@@ -42,22 +42,14 @@ Leave `a5droid.c` alone: it does not compile here, so it cannot be proved.
 
 **3.2 Remove the second way of doing things.** Done and reviewed 2026-12-23, see the end of `DESIGN-NOTES.md`.
 
-**3.3 One copy of each helper.** Sonnet.
+**3.3 One copy of each helper.** Done 2026-12-23. New helpers go in these files, not in the programs:
 
-- One small file for picking values out of our JSON. `jnum`, `jstr` or a `strstr` like them are in `aspace_main`, `aspcore`, `aspengine`, `a5hell`, `a5click`, `a5export`, `a5import` and `a5recover`.
-- One `mkdir_p` (now in `aspstore`, `keeper` and `a5export`).
-- One `running` (now in `a5click`, `a5import`, `a5recover` and `a5rebuild`).
-- One function in `keeper.c` that queues a job (now written out three times).
-
-What was found on 2026-12-23, so there is no need to look again:
-
-- `running` is the same, word for word, in all four files.
-- The whole-number reader is the same in five files: `json_num` in `a5click`, `a5export`, `a5import` and `aspace_main`, and `jnum` in `a5recover`.
-- `jnum` in `aspace_main` is a different function: it returns a double. It needs a name of its own.
-- `num_after` in `aspengine` is not the same either: it takes the key with its quotes and colon, and accepts a number in quotes. Compare before joining it to the others.
-- `a5hell` and `aspcore` have 12 lines that look for a key with `strstr`.
-- `mkdir_p` does the same in all three files, but `keeper` ignores the result, and the path buffers are 1024, 1200 and 1300 bytes. Keep the largest.
-- In `keeper.c` the three are `asp_keeper_spare`, `asp_keeper_place` and `asp_keeper_settle`. From the lock to the unlock they are the same.
+- `aspjson.h`: `asp_json_int`, `asp_json_real`, `asp_json_str`, `asp_json_is` and `asp_json_louder`.
+- `aspdir.h`: `asp_dir_make` and `asp_dir_running`.
+- `queue` in `keeper.c` puts a job in the queue, for all three callers.
+- `asp_json_int` gives the default when the value is not a number. Some of the old copies gave 0. Nothing we write has such a value.
+- Three searches with `strstr` are left on purpose: the `lev` pair, whether a state has a `generated` key, and the word "learnt" in a gate message.
+- The test is `tests/test_helpers.c`.
 
 **3.4 Correct the docs.** Sonnet.
 

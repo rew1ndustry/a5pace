@@ -6,6 +6,7 @@
 #include <unistd.h>
 #include <sys/stat.h>
 #include "clicklib.h"
+#include "aspjson.h"
 #include "aspengine.h"
 #include "flacio.h"
 #include "plat.h"
@@ -542,7 +543,7 @@ typedef struct
 static void gen_cb( int64_t id, const char *json, void *u )
   {
   Gen *g = u;
-  if( id == 0 || ! strstr( json, "\"generated\":\"click\"" ) || g->n >= 200 )
+  if( id == 0 || ! asp_json_is( json, "generated", "click" ) || g->n >= 200 )
     return;
   g->id[g->n] = id;
   asp_parse_state( json, &g->st[g->n] );

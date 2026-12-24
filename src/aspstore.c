@@ -1,7 +1,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <errno.h>
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -9,6 +8,8 @@
 #include <signal.h>
 #include "sqlite3.h"
 #include "aspstore.h"
+#include "aspdir.h"
+#include "aspjson.h"
 #include "codec.h"
 #include "takefile.h"
 #include "keeper.h"
@@ -59,21 +60,6 @@ static double now( void )
 static int run( AspStore *s, const char *sql )
   {
   return sqlite3_exec( s->db, sql, NULL, NULL, NULL ) == SQLITE_OK ? 0 : -1;
-  }
-
-// make a folder and any missing parents
-static int mkdir_p( const char *path )
-  {
-  char tmp[1024], *p;
-  snprintf( tmp, sizeof tmp, "%s", path );
-  for( p = tmp + 1; *p; p++ )
-    if( *p == '/' )
-      {
-      *p = 0;
-      mkdir( tmp, 0777 );
-      *p = '/';
-      }
-  return mkdir( tmp, 0777 ) == 0 || errno == EEXIST ? 0 : -1;
   }
 
 // monotonic clock, in milliseconds
@@ -129,7 +115,7 @@ int asp_artist_local( unsigned char id[ASP_ARTIST], int create )
       }
     fclose( u );
 
-    mkdir_p( dir );
+    asp_dir_make( dir );
     if( ! ( f = fopen( path, "w" ) ) )
       return -1;
     for( int i = 0; i < ASP_ARTIST; i++ )
@@ -245,13 +231,13 @@ AspStore *asp_create( const char *dir, const char *descriptor_json, char err[ASP
     }
 
   snprintf( sub, sizeof sub, "%s/tmp", dir );
-  if( mkdir_p( sub ) )
+  if( asp_dir_make( sub ) )
     {
     seterr( err, "mkdir", sub );
     return NULL;
     }
   snprintf( sub, sizeof sub, "%s/cache", dir );
-  mkdir_p( sub );
+  asp_dir_make( sub );
 
   AspStore *s = opendb( dir, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, err );
   if( ! s )
@@ -462,7 +448,7 @@ int asp_last_live( AspStore *s )
       v = 1;
     else if( ! strcmp( t, "safe_on" ) )
       v = 0;
-    else if( j && strstr( j, "\"live\":1" ) )
+    else if( j && asp_json_int( j, "live", 0 ) == 1 )
       v = 1;
     else
       v = 0;
@@ -966,7 +952,7 @@ int asp_take_adopt( AspStore *s, int64_t iter, int64_t off, const char *part, co
 
   snprintf( dir, sizeof dir, "%s", dst );
   *strrchr( dir, '/' ) = 0;
-  if( mkdir_p( dir ) || ! access( dst, F_OK ) || rename( part, dst ) )
+  if( asp_dir_make( dir ) || ! access( dst, F_OK ) || rename( part, dst ) )
     return -1;
   asp_settle_now( dst ); /* safe on the disk before there is a row */
   if( commit_take( s, &t, nostate ? NULL : state_json, status, tick ) )
@@ -1004,7 +990,7 @@ int asp_take_restore( AspStore *s, int64_t id, int64_t iter, int64_t off, const 
     {
     snprintf( dir, sizeof dir, "%s", dst );
     *strrchr( dir, '/' ) = 0;
-    if( mkdir_p( dir ) || ! access( dst, F_OK ) || rename( file, dst ) )
+    if( asp_dir_make( dir ) || ! access( dst, F_OK ) || rename( file, dst ) )
       return -1;
     }
 
@@ -1076,7 +1062,7 @@ int asp_tmp_path( AspStore *s, char *buf, size_t n )
     return 0;
     }
   snprintf( dir, sizeof dir, "%s/tmp", s->dir );
-  mkdir_p( dir );
+  asp_dir_make( dir );
   return snprintf( buf, n, "%s/%d_%d.part", dir, (int)getpid(), serial++ ) < (int)n ? 0 : -1;
   }
 

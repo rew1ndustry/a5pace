@@ -18,7 +18,7 @@ INC="-Iinclude -Isrc -I$FLACDIR/include -Ithird_party/sqlite"
 [ -f src/schema_sql.h ] || make src/schema_sql.h > /dev/null
 $CC -O2 -DSQLITE_THREADSAFE=1 -c -o $O/obj/sqlite3.o third_party/sqlite/sqlite3.c
 objs=""
-for m in codec_flac takefile keeper flacio sha256 aspstore asptank aspchip aspengine clicklib gate gatesim sync settings aspcore asppeaks; do
+for m in codec_flac aspjson aspdir takefile keeper flacio sha256 aspstore asptank aspchip aspengine clicklib gate gatesim sync settings aspcore asppeaks; do
   $CC -O2 -Wall $INC -c -o $O/obj/$m.o src/$m.c; objs="$objs $O/obj/$m.o"
 done
 rm -f $O/libaspace.a; $TC/bin/llvm-ar rcs $O/libaspace.a $objs

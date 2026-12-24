@@ -15,34 +15,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <signal.h>
 #include <math.h>
 #include "ctlclient.h"
 #include "clicklib.h"
 #include "aspengine.h"
-
-// the integer after "key": in our JSON, or d when it is not there
-static int64_t json_num( const char *j, const char *key, int64_t d )
-  {
-  char k[64];
-  snprintf( k, sizeof k, "\"%s\":", key );
-  const char *p = strstr( j, k );
-  return p ? atoll( p + strlen( k ) ) : d;
-  }
-
-// is a space running on this folder: its ctl file names a live process
-static int running( const char *dir )
-  {
-  char p[1200];
-  int port, pid;
-  snprintf( p, sizeof p, "%s/ctl", dir );
-  FILE *f = fopen( p, "r" );
-  if( ! f )
-    return 0;
-  int ok = fscanf( f, "%d %d", &port, &pid ) == 2;
-  fclose( f );
-  return ok && kill( pid, 0 ) == 0;
-  }
+#include "aspdir.h"
+#include "aspjson.h"
 
 static char reply[400];
 
@@ -115,7 +93,7 @@ int main( int argc, char **argv )
     return 2;
     }
 
-  int fd = running( dir ) ? ctlc_connect( dir ) : -1; /* a running space is told; a closed one is written to */
+  int fd = asp_dir_running( dir ) ? ctlc_connect( dir ) : -1; /* a running space is told; a closed one is written to */
   AspStore *s = NULL;
   AspTank *t = NULL;
   int64_t loop = 0;
@@ -128,7 +106,7 @@ int main( int argc, char **argv )
       fprintf( stderr, "a5click: %s is running but did not answer\n", dir );
       return 1;
       }
-    loop = json_num( reply, "loop_frames", 0 );
+    loop = asp_json_int( reply, "loop_frames", 0 );
 
     if( clear )
       {
@@ -152,7 +130,7 @@ int main( int argc, char **argv )
       return 1;
       }
 
-    loop = json_num( asp_descriptor( s ), "loop", 0 );
+    loop = asp_json_int( asp_descriptor( s ), "loop", 0 );
     snprintf( tp, sizeof tp, "%s/cache/loop.d64", dir );
     t = asp_tank_open( tp, err, sizeof err );
     if( t && ( asp_tank_frames( t ) != loop ) )

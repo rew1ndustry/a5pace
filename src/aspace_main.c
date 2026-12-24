@@ -54,6 +54,7 @@
 #include "aspcore.h"
 #include "aspengine.h"
 #include "ctlsrv.h"
+#include "aspjson.h"
 #include "plat.h"
 #include "settings.h"
 #include "flacio.h"
@@ -99,15 +100,6 @@ typedef struct
   double tick_ms_max, tick_ms_sum;
   int64_t ticks_timed, slow_ticks; /* how long the core takes per tick: the cubieboard question */
   } Run;
-
-/* the number after "key": in a json text, or d when there is none */
-static int64_t json_num( const char *j, const char *key, int64_t d )
-  {
-  char k[64];
-  snprintf( k, sizeof k, "\"%s\":", key );
-  const char *p = strstr( j, k );
-  return p ? atoll( p + strlen( k ) ) : d;
-  }
 
 /* put a k=v given on the command line into the settings text */
 static void addflag( char *text, const char *k, const char *v )
@@ -199,26 +191,8 @@ static void stored_cb( int64_t id, const char *json, void *u )
   Stored *st = u;
   if( id != 0 )
     return;
-  const char *s = strstr( json, "\"settings\":\"" ), *p = strstr( json, "\"profile\":\"" );
-  if( p )
-    {
-    p += 11;
-    size_t l = strcspn( p, "\"" );
-    if( l > 63 )
-      l = 63;
-    memcpy( st->profile, p, l );
-    st->profile[l] = 0;
-    }
-
-  if( s )
-    {
-    s += 12;
-    size_t l = strcspn( s, "\"" );
-    if( l > 1099 )
-      l = 1099;
-    memcpy( st->settings, s, l );
-    st->settings[l] = 0;
-    }
+  asp_json_str( json, "profile", st->profile, sizeof st->profile );
+  asp_json_str( json, "settings", st->settings, sizeof st->settings );
   }
 
 /* print one profile and its note */
@@ -399,17 +373,8 @@ static void map_cb( void *u, const AspCoreTake *t, int open, const uint8_t *pk, 
 static const char *space_name( Run *r )
   {
   static char nm[100];
-  const char *d = asp_descriptor( r->store ), *p = strstr( d, "\"name\":\"" );
   nm[0] = 0;
-  if( p )
-    {
-    p += 8;
-    size_t l = strcspn( p, "\"" );
-    if( l > 99 )
-      l = 99;
-    memcpy( nm, p, l );
-    nm[l] = 0;
-    }
+  asp_json_str( asp_descriptor( r->store ), "name", nm, sizeof nm );
   return nm;
   }
 
@@ -452,15 +417,6 @@ typedef struct
   int64_t want_iter, want_off, want_seq;
   } Hist;
 
-/* like json_num, for a value with decimals */
-static double jnum( const char *j, const char *key, double d )
-  {
-  char k[64];
-  snprintf( k, sizeof k, "\"%s\":", key );
-  const char *p = strstr( j, k );
-  return p ? atof( p + strlen( k ) ) : d;
-  }
-
 /* HISTORY: keep a row for each log event that changed the loop; the newest 400 are held */
 static void hist_cb( int64_t seq, int64_t tick, double wall, const char *actor, const char *type, const char *args,
                      void *u )
@@ -470,22 +426,23 @@ static void hist_cb( int64_t seq, int64_t tick, double wall, const char *actor, 
   (void)tick;
   (void)actor;
 
-  if( ! strcmp( type, "relevel" ) && strstr( args, "\"why\":\"overlap\"" ) )
+  if( ! strcmp( type, "relevel" ) && asp_json_is( args, "why", "overlap" ) )
     {
     if( h->n )
       h->row[h->n - 1].removed++;
     return;
     }
 
-  if( ! strcmp( type, "relevel" ) && strstr( args, "\"why\":\"mix\"" ) )
+  if( ! strcmp( type, "relevel" ) && asp_json_is( args, "why", "mix" ) )
     {
     char b[120];
-    snprintf( b, sizeof b, "mix %lld.%lld: %s", (long long)jnum( args, "iter", 0 ), (long long)jnum( args, "off", 0 ),
-              jnum( args, "in", 1 ) > 0 ? "in" : "muted" );
-    if( jnum( args, "mixed", 0 ) > 0 )
+    snprintf( b, sizeof b, "mix %lld.%lld: %s", (long long)asp_json_real( args, "iter", 0 ),
+              (long long)asp_json_real( args, "off", 0 ), asp_json_real( args, "in", 1 ) > 0 ? "in" : "muted" );
+    if( asp_json_real( args, "mixed", 0 ) > 0 )
       {
       size_t l = strlen( b );
-      snprintf( b + l, sizeof b - l, ", shift %+d, pan %d", (int)jnum( args, "gsh", 0 ), (int)jnum( args, "pan", 0 ) );
+      snprintf( b + l, sizeof b - l, ", shift %+d, pan %d", (int)asp_json_real( args, "gsh", 0 ),
+                (int)asp_json_real( args, "pan", 0 ) );
       }
 
     if( h->n == 400 )
@@ -514,14 +471,12 @@ static void hist_cb( int64_t seq, int64_t tick, double wall, const char *actor, 
     memset( r, 0, sizeof *r );
     r->seq = seq;
     r->wall = wall;
-    r->iter = (int64_t)jnum( args, "iter", 0 );
-    r->off = (int64_t)jnum( args, "off", 0 );
-    const char *pk = strstr( args, "\"peak_db\":[" );
-    double a = pk ? atof( pk + 11 ) : 0, b = pk && strchr( pk + 11, ',' ) ? atof( strchr( pk + 11, ',' ) + 1 ) : a;
+    r->iter = asp_json_int( args, "iter", 0 );
+    r->off = asp_json_int( args, "off", 0 );
     snprintf( r->text, sizeof r->text, "take, iteration %lld at %llds: %.1f s, peak %.0f dB%s%s", (long long)r->iter,
-              (long long)r->off, jnum( args, "len", 0 ) / 48000.0, a > b ? a : b,
-              jnum( args, "mono", 0 ) > 0 ? ", mono" : "",
-              jnum( args, "in", 1 ) == 0 ? ", kept (not in the loop)" : "" );
+              (long long)r->off, asp_json_real( args, "len", 0 ) / 48000.0, asp_json_louder( args, "peak_db" ),
+              asp_json_real( args, "mono", 0 ) > 0 ? ", mono" : "",
+              asp_json_real( args, "in", 1 ) == 0 ? ", kept (not in the loop)" : "" );
     if( h->want_iter >= 0 && r->iter == h->want_iter && r->off == h->want_off )
       h->want_seq = seq;
     return;
@@ -531,20 +486,20 @@ static void hist_cb( int64_t seq, int64_t tick, double wall, const char *actor, 
   char buf[120] = "";
   if( ! strcmp( type, "wipe" ) )
     {
-    snprintf( buf, sizeof buf, "wipe: %d take(s) out%s", (int)jnum( args, "takes", 0 ),
-              jnum( args, "all", 0 ) > 0 ? " (everything)" : "" );
+    snprintf( buf, sizeof buf, "wipe: %d take(s) out%s", (int)asp_json_real( args, "takes", 0 ),
+              asp_json_real( args, "all", 0 ) > 0 ? " (everything)" : "" );
     what = buf;
     }
   else if( ! strcmp( type, "reverted" ) )
     {
-    snprintf( buf, sizeof buf, "went back to log point %d", (int)jnum( args, "to", 0 ) );
+    snprintf( buf, sizeof buf, "went back to log point %d", (int)asp_json_real( args, "to", 0 ) );
     what = buf;
     }
   else if( ! strcmp( type, "click_added" ) )
     {
-    const char *p = strstr( args, "\"style\":\"" );
-    snprintf( buf, sizeof buf, "click track added%s%.*s", p ? ": " : "", p ? (int)strcspn( p + 9, "\"" ) : 0,
-              p ? p + 9 : "" );
+    char style[80] = "";
+    int got = asp_json_str( args, "style", style, sizeof style );
+    snprintf( buf, sizeof buf, "click track added%s%s", got ? ": " : "", style );
     what = buf;
     }
   else if( ! strcmp( type, "click_cleared" ) )
@@ -1277,7 +1232,7 @@ static int cmd_run( int argc, char **argv )
     asp_settings_cfg( &cfg, settings );
     }
 
-  int64_t frames = json_num( asp_descriptor( r.store ), "loop", 0 );
+  int64_t frames = asp_json_int( asp_descriptor( r.store ), "loop", 0 );
   if( tankpath )
     snprintf( tp, sizeof tp, "%s", tankpath );
   else
