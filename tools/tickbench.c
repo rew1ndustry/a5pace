@@ -10,14 +10,46 @@
 #include "gate.h"
 #include "asptank.h"
 
-static double now_ms( void ) { struct timespec t; clock_gettime( CLOCK_MONOTONIC, &t ); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
+/* the monotonic clock in milliseconds */
+static double now_ms( void )
+  {
+  struct timespec t;
+  clock_gettime( CLOCK_MONOTONIC, &t );
+  return t.tv_sec * 1e3 + t.tv_nsec / 1e6;
+  }
+
 static unsigned rnd = 12345;
-static int32_t noise( int amp ) { rnd = rnd * 1664525u + 1013904223u; return (int32_t)( ( (int64_t)( rnd >> 8 ) - 8388608 ) * amp / 8388608 ); }
 
-typedef struct { double sum, max; int n; } Stat;
-static void add( Stat *s, double ms ) { s->sum += ms; s->n++; if( ms > s->max ) s->max = ms; }
-static void show( const char *what, const Stat *s ) { printf( "  %-34s avg %7.2f ms   max %7.2f ms   (%d)\n", what, s->n ? s->sum / s->n : 0, s->max, s->n ); }
+/* repeatable noise within +- amp */
+static int32_t noise( int amp )
+  {
+  rnd = rnd * 1664525u + 1013904223u;
+  return (int32_t)( ( (int64_t)( rnd >> 8 ) - 8388608 ) * amp / 8388608 );
+  }
 
+/* running total and worst of one timed part */
+typedef struct
+  {
+  double sum, max;
+  int n;
+  } Stat;
+
+/* count one timing */
+static void add( Stat *s, double ms )
+  {
+  s->sum += ms;
+  s->n++;
+  if( ms > s->max )
+    s->max = ms;
+  }
+
+/* print one part's average and worst */
+static void show( const char *what, const Stat *s )
+  {
+  printf( "  %-34s avg %7.2f ms   max %7.2f ms   (%d)\n", what, s->n ? s->sum / s->n : 0, s->max, s->n );
+  }
+
+/* time the gate, the tank and the output mix over many ticks */
 int main( int argc, char **argv )
   {
   int ticks = argc > 1 ? atoi( argv[1] ) : 100;
@@ -31,9 +63,15 @@ int main( int argc, char **argv )
   Stat sw = { 0 }, sc = { 0 };
   for( int t = 0; t < ticks; t++ )
     {
-    for( int i = 0; i < 2 * ASP_TICK; i++ ) pcm[i] = noise( 40000 );
-    double a = now_ms(); asp_gate_switch( g, pcm, prev, ASP_TICK, 1 ); double b = now_ms(); asp_gate_scan( g, pcm, ASP_TICK ); double c = now_ms();
-    add( &sw, b - a ); add( &sc, c - b );
+    for( int i = 0; i < 2 * ASP_TICK; i++ )
+      pcm[i] = noise( 40000 );
+    double a = now_ms();
+    asp_gate_switch( g, pcm, prev, ASP_TICK, 1 );
+    double b = now_ms();
+    asp_gate_scan( g, pcm, ASP_TICK );
+    double c = now_ms();
+    add( &sw, b - a );
+    add( &sc, c - b );
     memcpy( prev, pcm, sizeof prev );
     }
   show( "gate switch (dc filter, per sample)", &sw );
@@ -46,14 +84,22 @@ int main( int argc, char **argv )
   memset( mix, 0, sizeof mix );
   for( int t = 0; t < ticks; t++ )
     {
-    double a = now_ms(); asp_tank_get( tk, (int64_t)t * ASP_TICK, ASP_TICK, mix ); double b = now_ms();
-    asp_tank_put( tk, (int64_t)t * ASP_TICK, ASP_TICK, mix ); double c = now_ms();
-    int sh = 0; asp_mix_out( 1 << 20, out, ASP_TICK, mix, &sh ); double d = now_ms();
-    add( &tg, b - a ); add( &tp, c - b ); add( &mo, d - c );
+    double a = now_ms();
+    asp_tank_get( tk, (int64_t)t * ASP_TICK, ASP_TICK, mix );
+    double b = now_ms();
+    asp_tank_put( tk, (int64_t)t * ASP_TICK, ASP_TICK, mix );
+    double c = now_ms();
+    int sh = 0;
+    asp_mix_out( 1 << 20, out, ASP_TICK, mix, &sh );
+    double d = now_ms();
+    add( &tg, b - a );
+    add( &tp, c - b );
+    add( &mo, d - c );
     }
   show( "tank get (one tick)", &tg );
   show( "tank put (one tick)", &tp );
   show( "mix to output (one tick)", &mo );
+
   asp_tank_close( tk );
   unlink( path );
   return 0;

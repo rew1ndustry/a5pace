@@ -1,5 +1,7 @@
-/* test_golden: a fixed performance, and checksums of all that came out of it. work on the loop's insides must not change them.
-   recording, automix, gain and pan, a take muted and played again, and an undo, over a few passes. the loop and the output have a sum each, so a
+/* test_golden: a fixed performance, and checksums of all that came out of it. work on the loop's insides must not
+   change them.
+   recording, automix, gain and pan, a take muted and played again, and an undo, over a few passes. the loop and the
+   output have a sum each, so a
    change to how the output is brought down to fit can be told from a change to the loop itself.
    if a change is meant to alter the sound, run it with --print and put the new sums here, saying why in the commit. */
 #include <stdio.h>
@@ -9,17 +11,18 @@
 #include "aspcore.h"
 #include "simedge.h"
 
-#define LOOP   300017
-#define LAT    7001
+#define LOOP 300017
+#define LAT 7001
 #define PASSES 14
 
 #define TANK_SUM 0x0a45684baa4ea7e7ULL
-#define OUT_SUM  0xcf2fba14a8211035ULL
+#define OUT_SUM 0xcf2fba14a8211035ULL
 
 /* fnv-1a over the values, low byte first whatever the machine */
 static uint64_t sum64( uint64_t h, int64_t v )
   {
-  for( int i = 0; i < 8; i++ ) h = ( h ^ ( (uint64_t)v >> ( 8 * i ) & 0xff ) ) * 1099511628211ULL;
+  for( int i = 0; i < 8; i++ )
+    h = ( h ^ ( (uint64_t)v >> ( 8 * i ) & 0xff ) ) * 1099511628211ULL;
   return h;
   }
 
@@ -29,7 +32,8 @@ static void hear( void *u, const int32_t *in, const int32_t *out )
   uint64_t *h = u;
 
   (void)in;
-  for( int i = 0; i < 2 * ASP_TICK; i++ ) *h = sum64( *h, out[i] );
+  for( int i = 0; i < 2 * ASP_TICK; i++ )
+    *h = sum64( *h, out[i] );
   }
 
 /* a mix change to the take with this id (they count from 1 in the order they were recorded) */
@@ -37,9 +41,11 @@ static void mix_take( AspCore *c, AspStore *s, int64_t id, const AspMixCmd *m )
   {
   AspTake k;
 
-  if( ! asp_take_get( s, id, &k ) ) asp_core_mix( c, k.iter, k.off, m );
+  if( ! asp_take_get( s, id, &k ) )
+    asp_core_mix( c, k.iter, k.off, m );
   }
 
+/* play the performance, then check the sums of the loop and the output */
 int main( int argc, char **argv )
   {
   static int64_t mix[2 * LOOP];
@@ -49,7 +55,8 @@ int main( int argc, char **argv )
   AspCoreCfg cfg;
   Sim sim;
 
-  if( ! mkdtemp( dir ) ) return 1;
+  if( ! mkdtemp( dir ) )
+    return 1;
   snprintf( p, sizeof p, "%s/cfg", dir );
   setenv( "XDG_CONFIG_HOME", p, 1 );
   snprintf( p, sizeof p, "%s/s", dir );
@@ -59,10 +66,11 @@ int main( int argc, char **argv )
   asp_tank_bind( t, asp_session_id( s ) );
 
   asp_core_defaults( &cfg );
-  cfg.declared_latency = LAT;                              /* no hunt: every tick is the same in every run */
+  cfg.declared_latency = LAT; /* no hunt: every tick is the same in every run */
   cfg.budget = 1;
   cfg.automix.mode = ASP_AUTOMIX_SWAP;
   cfg.automix.each = 1;
+
   AspCore *c = asp_core_open( s, t, &cfg, e, sizeof e );
   sim_init( &sim, c, LAT, 40 );
   sim.tap = hear;
@@ -74,40 +82,58 @@ int main( int argc, char **argv )
   for( int i = 0; i < PASSES * lap; i++ )
     {
     int pass = i / lap;
-    if( i % lap == 8 && pass >= 2 && pass <= 7 )           /* six takes, on one channel or both, some loud enough to need the gain down */
+    if( i % lap == 8 && pass >= 2 &&
+        pass <= 7 ) /* six takes, on one channel or both, some loud enough to need the gain down */
       sim_burst_hz( &sim, sim.tickn * ASP_TICK + 1000 + 777 * pass, pass % 3, pass & 1 ? 0.7 : 0.1, 220 + 110 * pass );
-    if( i == 8 * lap ) mix_take( c, s, 1, &louder );
-    if( i == 8 * lap + 3 ) mix_take( c, s, 2, &quieter );
-    if( i == 9 * lap + 5 ) mix_take( c, s, 3, &side );
-    if( i == 9 * lap + 9 ) mix_take( c, s, 4, &mute );
-    if( i == 11 * lap + 2 ) mix_take( c, s, 4, &play );
-    if( i == 12 * lap ) asp_core_undo( c, 0, 0 );
+    if( i == 8 * lap )
+      mix_take( c, s, 1, &louder );
+    if( i == 8 * lap + 3 )
+      mix_take( c, s, 2, &quieter );
+    if( i == 9 * lap + 5 )
+      mix_take( c, s, 3, &side );
+    if( i == 9 * lap + 9 )
+      mix_take( c, s, 4, &mute );
+    if( i == 11 * lap + 2 )
+      mix_take( c, s, 4, &play );
+    if( i == 12 * lap )
+      asp_core_undo( c, 0, 0 );
     sim_step( &sim );
     }
+
   asp_core_drain( c );
-  for( int i = 0; i < 400 && asp_core_moves( c ); i++ ) sim_step( &sim );
+  for( int i = 0; i < 400 && asp_core_moves( c ); i++ )
+    sim_step( &sim );
   asp_core_status( c, &st );
   int left = asp_core_moves( c );
   asp_core_flush( c );
   asp_tank_get( t, 0, LOOP, mix );
-  for( int64_t i = 0; i < 2 * LOOP; i++ ) tank = sum64( tank, mix[i] );
+
+  for( int64_t i = 0; i < 2 * LOOP; i++ )
+    tank = sum64( tank, mix[i] );
   int takes = st.loop_takes;
+
   asp_core_close( c );
   asp_tank_close( t );
   asp_close( s );
   free( sim.outs );
   snprintf( cmd, sizeof cmd, "rm -rf %s", dir );
-  if( system( cmd ) ) return 1;
+  if( system( cmd ) )
+    return 1;
 
   if( argc > 1 && ! strcmp( argv[1], "--print" ) )
     {
-    printf( "tank 0x%016llx out 0x%016llx takes %d moves left %d\n", (unsigned long long)tank, (unsigned long long)out, takes, left );
+    printf( "tank 0x%016llx out 0x%016llx takes %d moves left %d\n", (unsigned long long)tank, (unsigned long long)out,
+            takes, left );
     return 0;
     }
+
 #ifdef __x86_64__
-  if( tank != TANK_SUM ) printf( "FAIL the loop is not what it was: 0x%016llx\n", (unsigned long long)tank );
-  if( out != OUT_SUM ) printf( "FAIL the output is not what it was: 0x%016llx\n", (unsigned long long)out );
-  if( tank != TANK_SUM || out != OUT_SUM || left ) return 1;
+  if( tank != TANK_SUM )
+    printf( "FAIL the loop is not what it was: 0x%016llx\n", (unsigned long long)tank );
+  if( out != OUT_SUM )
+    printf( "FAIL the output is not what it was: 0x%016llx\n", (unsigned long long)out );
+  if( tank != TANK_SUM || out != OUT_SUM || left )
+    return 1;
   printf( "golden test passed\n" );
 #else
   printf( "golden test skipped: the sums are for x86-64 (the gate and the simulated player use floating point)\n" );

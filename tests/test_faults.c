@@ -11,20 +11,28 @@
 #include "sqlite3.h"
 #include "takefile.h"
 
-#define LOOP  300017
-#define LAT   7001
+#define LOOP 300017
+#define LAT 7001
 #define TAKES 40
 
-#define CHECK(x) do { if( ! (x) ) { fprintf( stderr, "FAIL %s:%d %s\n", __FILE__, __LINE__, #x ); fails++; } } while(0)
+#define CHECK( x )                                                                                                     \
+  do                                                                                                                   \
+    {                                                                                                                  \
+    if( ! ( x ) )                                                                                                      \
+      {                                                                                                                \
+      fprintf( stderr, "FAIL %s:%d %s\n", __FILE__, __LINE__, #x );                                                    \
+      fails++;                                                                                                         \
+      }                                                                                                                \
+    } while( 0 )
 
 typedef struct
   {
   AspStore *s;
-  AspTank  *t;
-  AspCore  *c;
-  Sim       sim;
-  char      dir[64];
-  char      tank[300];
+  AspTank *t;
+  AspCore *c;
+  Sim sim;
+  char dir[64];
+  char tank[300];
   } Rig;
 
 static int fails;
@@ -63,7 +71,8 @@ static void rig_open( Rig *r, const AspCoreCfg *cfg )
 
   memset( r, 0, sizeof *r );
   strcpy( r->dir, "/tmp/aspfault_testXXXXXX" );
-  if( ! mkdtemp( r->dir ) ) exit( 1 );
+  if( ! mkdtemp( r->dir ) )
+    exit( 1 );
   snprintf( p, sizeof p, "%s/cfg", r->dir );
   setenv( "XDG_CONFIG_HOME", p, 1 );
   snprintf( p, sizeof p, "%s/s", r->dir );
@@ -85,13 +94,15 @@ static void rig_close( Rig *r )
   asp_close( r->s );
   free( r->sim.outs );
   snprintf( cmd, sizeof cmd, "rm -rf %s", r->dir );
-  if( system( cmd ) ) fails++;
+  if( system( cmd ) )
+    fails++;
   }
 
 /* tick until no move is left; 0 if that took longer than max ticks */
 static int settle( Rig *r, int max )
   {
-  while( asp_core_moves( r->c ) && max-- > 0 ) sim_step( &r->sim );
+  while( asp_core_moves( r->c ) && max-- > 0 )
+    sim_step( &r->sim );
   return asp_core_moves( r->c ) == 0;
   }
 
@@ -109,7 +120,8 @@ static int64_t differ( Rig *r )
   asp_tank_get( r->t, 0, LOOP, live );
   asp_tank_get( b, 0, LOOP, made );
   asp_tank_close( b );
-  for( int64_t i = 0; i < 2 * LOOP; i++ ) n += live[i] != made[i];
+  for( int64_t i = 0; i < 2 * LOOP; i++ )
+    n += live[i] != made[i];
   return n;
   }
 
@@ -124,8 +136,10 @@ static void record( Rig *r )
     {
     sim_step( &r->sim );
     asp_core_status( r->c, &st );
-    if( st.take_open ) open = 1;
-    if( open && ! st.take_open ) return;
+    if( st.take_open )
+      open = 1;
+    if( open && ! st.take_open )
+      return;
     }
   CHECK( ! "a take was recorded" );
   }
@@ -142,7 +156,8 @@ static void import( Rig *r, int n )
 
     asp_tmp_path( r->s, part, sizeof part );
     AspTakeW *w = asp_tw_open( part, asp_artist_id( r->s ), 2, 48000, 0 );
-    for( int k = 0; k < 2 * ASP_TICK; k++ ) pcm[k] = ( k * 7919 + i ) % 100000 * 1000;
+    for( int k = 0; k < 2 * ASP_TICK; k++ )
+      pcm[k] = ( k * 7919 + i ) % 100000 * 1000;
     asp_tw_put( w, pcm, ASP_TICK );
     asp_tw_put( w, pcm, ASP_TICK );
     asp_tw_close( w, 0, NULL );
@@ -163,8 +178,9 @@ static void changed_then_killed( void )
   cfg.automix.each = 1;
   rig_open( &r, &cfg );
   sim_sync( &r.sim );
-  for( int i = 0; i < 130; i++ ) sim_step( &r.sim );
-  for( int i = 0; i < 4 && ! row[0]; i++ )                 /* every other take is flipped, so needs a correction */
+  for( int i = 0; i < 130; i++ )
+    sim_step( &r.sim );
+  for( int i = 0; i < 4 && ! row[0]; i++ ) /* every other take is flipped, so needs a correction */
     {
     settle( &r, 400 );
     record( &r );
@@ -177,7 +193,7 @@ static void changed_then_killed( void )
   CHECK( asp_take_get( r.s, atoll( row ), &k ) == 0 );
   CHECK( asp_core_mix( r.c, k.iter, k.off, &m ) == 1 );
   ask( &r, "select to_p from moves", row, sizeof row );
-  CHECK( ! strcmp( row, "0 0 0 -3 0 1" ) );                /* the list says what the move will do now */
+  CHECK( ! strcmp( row, "0 0 0 -3 0 1" ) ); /* the list says what the move will do now */
   for( int i = 0; i < 200 && strcmp( row, "2" ); i++ )
     {
     sim_step( &r.sim );
@@ -185,7 +201,7 @@ static void changed_then_killed( void )
     }
   CHECK( ! strcmp( row, "2" ) );
 
-  core_start( &r, &cfg );                                  /* the old core is dropped as a kill drops it: nothing is closed */
+  core_start( &r, &cfg ); /* the old core is dropped as a kill drops it: nothing is closed */
   sim_sync( &r.sim );
   asp_core_safe( r.c, 1 );
   CHECK( settle( &r, 400 ) );
@@ -280,7 +296,8 @@ static void quit_in_the_hunt( void )
   rig_close( &r );
   }
 
-/* a run is killed with a move half done and the loop is then made anew (a5rebuild, a5recover): the next run must not do the rest of it */
+/* a run is killed with a move half done and the loop is then made anew (a5rebuild, a5recover): the next run must not
+   do the rest of it */
 static void rebuilt_half_way( void )
   {
   AspCoreCfg cfg;
@@ -298,7 +315,8 @@ static void rebuilt_half_way( void )
     {
     sim_step( &r.sim );
     ask( &r, "select count(*) from moves where pass>0", row, sizeof row );
-    if( ! strcmp( row, "2" ) ) break;
+    if( ! strcmp( row, "2" ) )
+      break;
     }
   CHECK( ! strcmp( row, "2" ) );
 
@@ -322,7 +340,9 @@ int main( void )
   file_gone();
   quit_in_the_hunt();
   rebuilt_half_way();
-  if( fails ) printf( "%d FAILED\n", fails );
-  else printf( "all fault tests passed\n" );
+  if( fails )
+    printf( "%d FAILED\n", fails );
+  else
+    printf( "all fault tests passed\n" );
   return fails != 0;
   }
