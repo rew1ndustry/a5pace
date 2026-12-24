@@ -57,7 +57,7 @@ Leave `a5droid.c` alone: it does not compile here, so it cannot be proved.
 
 ## Phase 4: make it a clock
 
-**4.1 Take the clock out of decisions.** Done 2026-12-23 on branch `moves-count`, waiting for review by Opus. `--moves N` replaces `--budget`; see the end of `DESIGN-NOTES.md`.
+**4.1 Take the clock out of decisions.** Done and reviewed 2026-12-23. `--moves N` replaces `--budget`; see the end of `DESIGN-NOTES.md`.
 
 **4.1b A quieter log.** Sonnet.
 
