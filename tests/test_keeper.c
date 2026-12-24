@@ -25,6 +25,22 @@ static double now_ms( void )
   return t.tv_sec * 1e3 + t.tv_nsec / 1e6;
   }
 
+/* counts the events that have a tick, which must come 0, 1, 2 ... */
+static void in_order( int64_t seq, int64_t tick, const char *actor, const char *type, const char *args, void *u )
+  {
+  int64_t *next = u;
+
+  (void)seq;
+  (void)actor;
+  (void)type;
+  (void)args;
+  if( tick >= 0 )
+    {
+    CHECK( tick == *next );
+    ++*next;
+    }
+  }
+
 /* the keeper alone, then in a store, then its checkpoints */
 int main( void )
   {
@@ -177,6 +193,38 @@ int main( void )
   asp_log( s, "t", "x", "{}", 99 ); /* the core's writes go on beside it */
   asp_keeper_stop( k );
   asp_keeper_free( k );
+  asp_close( s );
+
+  /* the scribe: with a slow database the rows are given at once and read back whole, in order, with the seqs promised */
+  setenv( "ASP_SCRIBE_PAUSE_MS", "200", 1 );
+  snprintf( p, sizeof p, "%s/s3", dir );
+  s = asp_create( p, "{\"name\":\"k3\"}", e );
+  CHECK( asp_store_keeper( s ) == 0 );
+  int64_t first = asp_log_last( s ), seq = 0;
+  AspMove mv[4];
+  t0 = now_ms();
+  for( int i = 0; i < 100; i++ )
+    seq = asp_log( s, "t", "x", "{}", i );
+  asp_take_set_state( s, 1, "{\"status\":\"mix\"}", "t", 100 );
+  int64_t m1 = asp_move_add( s, 5, ( int[6] ){ 0 }, ( int[6] ){ 1 }, -1, -1, 0, "{}" );
+  int64_t m2 = asp_move_add( s, 6, ( int[6] ){ 0 }, ( int[6] ){ 1 }, -1, -1, 0, "{}" );
+  asp_move_progress( s, m2, 3, 4, 50 );
+  asp_move_done( s, m1 );
+  CHECK( seq == first + 100 && asp_log_last( s ) == seq + 1 );
+  CHECK( m1 > 0 && m2 == m1 + 1 );
+  CHECK( now_ms() - t0 < 100 ); /* nothing of that waited */
+
+  int64_t t_next = 0;
+  CHECK( asp_log_since( s, first, in_order, &t_next ) == seq + 1 &&
+         t_next == 101 ); /* reading waits, and misses nothing */
+  CHECK( asp_moves_list( s, mv, 4 ) == 1 && mv[0].id == m2 && mv[0].pos == 3 && mv[0].pass == 4 && mv[0].stamp == 50 );
+  asp_log( s, "t", "x", "{}", 101 );
+  asp_close( s ); /* a close writes what is left */
+  unsetenv( "ASP_SCRIBE_PAUSE_MS" );
+  s = asp_open( p, 1, e );
+  t_next = 0;
+  asp_log_since( s, first, in_order, &t_next );
+  CHECK( t_next == 102 );
   asp_close( s );
 
     {

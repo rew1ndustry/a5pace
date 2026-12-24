@@ -21,6 +21,7 @@ struct AspTank
   uint32_t chips;
   int rate;
   uint64_t iter, peak, seq;
+  uint64_t stamp; /* the highest stamp of any chip */
   unsigned char session[32];
   int64_t rnext, wnext; /* the chip each stream handle is at, -1 if not known */
   unsigned char *cb; /* one chip, for the stream */
@@ -225,6 +226,8 @@ AspTank *asp_tank_open( const char *path, char *err, int errn )
       say( err, errn, "a chip has flags this version does not know", path );
       return NULL;
       }
+    if( h.f.stamp > t->stamp )
+      t->stamp = h.f.stamp;
     }
   return t;
   }
@@ -263,6 +266,12 @@ int asp_tank_rate( AspTank *t )
 uint64_t asp_tank_seq( AspTank *t )
   {
   return t->seq;
+  }
+
+// the highest stamp of any chip: how many the core has written to this file, ever
+uint64_t asp_tank_stamp( AspTank *t )
+  {
+  return t->stamp;
   }
 
 // number of chips
@@ -346,7 +355,7 @@ int asp_tank_chip_read( AspTank *t, uint32_t k, AspChipHead *h, int64_t *mix )
   return 0;
   }
 
-/* chip k into the file in one write. the caller gives iter, pass, seq, peak, out_shift and flags in h;
+/* chip k into the file in one write. the caller gives iter, pass, seq, peak, out_shift, flags and stamp in h;
    index, chips, frames, rate, session and the crcs are set here */
 int asp_tank_chip_write( AspTank *t, uint32_t k, const AspChipHead *in, const int64_t *mix )
   {
@@ -370,6 +379,8 @@ int asp_tank_chip_write( AspTank *t, uint32_t k, const AspChipHead *in, const in
 
   head_fill( t, &h, k );
   h.f.dcrc = asp_crc32( 0, t->cb + HEAD, n );
+  if( h.f.stamp > t->stamp )
+    t->stamp = h.f.stamp;
   asp_chip_pack( &h, t->cb );
 
   if( t->wnext != (int64_t)k && ASP_FSEEK( t->wf, coff( k ), SEEK_SET ) )

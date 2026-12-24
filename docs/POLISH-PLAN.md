@@ -67,8 +67,8 @@ Leave `a5droid.c` alone: it does not compile here, so it cannot be proved.
 
 **4.3 Move slow work out of the loop.** Opus.
 
-- A reader thread decodes chips ahead of time, and log rows go through a queue.
-- Move progress must still be written after its chip, or a resume goes wrong.
+- 4.3a Rows of the store go through a queue. Done 2026-12-23, see the end of `DESIGN-NOTES.md`.
+- 4.3b A reader thread decodes the takes of the running moves ahead of time.
 
 **4.4 Answer shells outside the loop.** Opus.
 

@@ -60,6 +60,9 @@ typedef void ( *AspLogCb )( int64_t seq, int64_t tick, const char *actor, const 
 // calls cb for each newer event, returns the last seq
 int64_t asp_log_since( AspStore *s, int64_t after, AspLogCb cb, void *user );
 
+// the same, but only the events already in the database: it never waits for the scribe. what is on its way comes the next time
+int64_t asp_log_new( AspStore *s, int64_t after, AspLogCb cb, void *user );
+
 // one event of the log, with its wall clock time
 typedef void ( *AspLogCbW )( int64_t seq, int64_t tick, double wall, const char *actor, const char *type,
                              const char *args_json, void *user );
@@ -81,6 +84,13 @@ int asp_take_add_d32( AspStore *s, int64_t iter, int64_t off, const char *d32_pa
    other program ever finds a row without its file, and a power cut loses only takes that were not yet safe. asp_store_poll, called
    now and then from the loop, makes those rows. without a keeper (the offline tools) adopt does it all itself, before it returns. */
 int asp_store_keeper( AspStore *s );
+
+/* with the keeper comes a scribe (scribe.h): from then on every row (events, states, moves, levels, takes) is queued and written by
+   its thread, in the order given, and the call returns at once with the seq or id the row will have. a call that reads waits until
+   everything queued is in, so it never misses a row of ours; only looking up a take, asp_log_last and asp_log_new do not wait.
+   a kill loses the rows still queued. where a row must be in before something else is done: mark after it, wait before that. */
+int64_t asp_store_mark( AspStore *s );
+void asp_store_wait( AspStore *s, int64_t mark );
 
 /* a writer marks the log when it opens and closes the store. 1 if the last writer opened and never closed (it died; its pid in *pid),
    0 otherwise (also if that writer is still alive). for a store opened read write only */
@@ -133,7 +143,7 @@ int asp_peaks_need( AspStore *s, int64_t after, int64_t *ids, int max );
    add returns the id, or -1. */
 typedef struct
   {
-  int64_t id, take, pos, pass;
+  int64_t id, take, pos, pass, stamp;
   int immediate, osrc, nsrc;
   int from[6], to[6];
   char state[300];
@@ -146,8 +156,10 @@ int64_t asp_move_add( AspStore *s, int64_t take, const int *from, const int *to,
 // a move listed but not begun goes somewhere else
 int asp_move_change( AspStore *s, int64_t id, const int *to, int immediate, const char *state );
 
-// record how far a move has got
-int asp_move_progress( AspStore *s, int64_t id, int64_t pos, int64_t pass );
+/* record how far a move has got. the row may be written some time after the chips it speaks of, so it also says how to count the chips
+   written since: stamp is the loop file's write number (aspchip.h) after which every chip written is one more for pass; -1 if chips
+   written from here on are not the move's */
+int asp_move_progress( AspStore *s, int64_t id, int64_t pos, int64_t pass, int64_t stamp );
 
 // take a finished move off the list
 int asp_move_done( AspStore *s, int64_t id );

@@ -83,3 +83,17 @@ The moves rule and chip model (nut, firm), and the project status notes as they 
 - The fade is 1024 samples (21.3 ms) where it was 960 (20 ms), so that the divide is a shift. The gate stays deaf 64 samples longer to match.
 - Only the fade changed. The rest of the gate still measures in floating point.
 - Tests: `tests/test_gate.c` checks every sample of a full scale fade. `tests/gate_diff.sh` gives asp4's own code the new length, and then the two agree to the bit.
+
+## Rows go through a queue (POLISH-PLAN 4.3a, 2026-12-23)
+
+- `scribe.h/.c` is a thread that writes every row of the store: events, states, moves, levels, takes. The loop hands a row over and goes on. The rows keep their order, and those that have gathered are written in one transaction.
+- It starts with the keeper (`asp_store_keeper`). The offline tools have neither, and write as they always did.
+- The seq of an event and the id of a move are given out by the store before the row is written.
+- A call that reads the store waits until all queued rows are in, so it never misses one. Looking up a take, `asp_log_last` and `asp_log_new` do not wait. a5pace follows the log with `asp_log_new`, so an event can reach a shell a tick later.
+- A kill loses the rows still queued.
+- So a row can be well behind its chips. A resume that believed it would add to the same chips twice. The core now numbers every chip it writes: the `stamp` in the chip header, in bytes that were spare. A move's row also has a `stamp`: every chip written after that number is one more of the move's. The resume counts from the loop file, and the row only has to say where to count from.
+- Two rows must be in the store before a chip is written, and the loop waits for them if they are not. One is the row that says a move begins, or goes on, before its first chip from there. The other is the row that says the chips to come are no move's (after a resync or an edge drop), before any chip.
+- A tool that changes a closed loop keeps each chip's stamp.
+- A take's file goes to the keeper only when the rows that say where it is are in.
+- `ASP_SCRIBE_PAUSE_MS` makes the scribe slow, for tests.
+- Tests: `test_faults` kills a run with `kill -9` at five moments while the scribe is behind, and compares the loop with one made anew. `test_golden` plays its second performance through the queue.

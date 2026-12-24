@@ -6,7 +6,7 @@ One line each. Written 2026-11-12 so that a later session need not scan the tree
 
 - `aspchip.h/.c` the 128-byte chip header (crc, endian-safe pack/unpack). `asptank.h/.c` the loop file: chips back to back, streamed with `chip_read/write`.
 - `takefile.h/.c` one take on disk (header + codec stream). `codec.h`, `codec_flac.c`, `codec_raw.c` the only place that knows the bytes. `flacio.*`, `aspflac.c` libFLAC.
-- `aspstore.h/.c` a session = a directory + `session.db` (sqlite; schema `tools/schema.sql`, `src/schema_sql.h` is generated). State is a fold of a log; the `moves` table lists started moves. `keeper.*` the one servant thread (disk waits). `sha256.c`.
+- `aspstore.h/.c` a session = a directory + `session.db` (sqlite; schema `tools/schema.sql`, `src/schema_sql.h` is generated). State is a fold of a log; the `moves` table lists started moves. `keeper.*` a servant thread (disk waits); `scribe.*` another, which writes the rows of the store so the loop does not wait for the database. `sha256.c`.
 - `asppeaks.*` a level byte a tick per take. `settings.*` key=value setups and the config dir. `plat.h` the platform shims (byte order, fseek). `aspjson.*` picks one value out of our own JSON; `aspdir.*` makes a folder and says whether a space is running on it. Use these, do not write another.
 
 ## The core (a pure function over buffers, no clocks)

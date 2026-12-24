@@ -51,6 +51,8 @@ typedef struct
   int started, fin, bad, resumed, told, fails;
   int64_t retry;
   int64_t fc, k0, nk, n, nw, vfirst;
+  int64_t
+      mark; /* its row must be in the store (asp_store_wait) before its first chip from there is written; 0: it is */
   } Move;
 
 struct AspCore
@@ -105,6 +107,8 @@ struct AspCore
   A5Tick tk;
   A5Chip *win;
   int wcap, win_err;
+  int64_t stamp; /* chips written to the loop file, ever: each carries the number of its own writing */
+  int64_t hold; /* rows that must be in the store before any chip is written; 0: they are */
   int64_t v_enter; /* the next chip the output has not reached, where the moves visit */
   /* the adds the moves have made ready and the frames they add. when the list is full it is done, and begun again */
   A5Add add[A5T_ADDS];
@@ -309,7 +313,18 @@ void asp_core_defaults( AspCoreCfg *c )
 static Move *mv_add( AspCore *c, int64_t id, int64_t pos0, AspPlace from, int osrc, AspPlace to, int nsrc,
                      const char *st );
 
-/* take up the moves that the store still lists */
+/* how many chips of a listed move are really written. its row is written after its chips, and a kill comes in between:
+   but the row says from which write number on every chip written was one more of the move's, and the loop file says
+   how far the writing got */
+static int64_t mv_written( const AspCore *c, const AspMove *k )
+  {
+  if( k->stamp < 0 || c->stamp <= k->stamp )
+    return k->pass;
+  return k->pass + c->stamp - k->stamp;
+  }
+
+/* take up the moves that the store still lists. before anything is written, each row is told what was found, and that
+   chips written from here on are not the move's until it goes on */
 static void resume_moves( AspCore *c )
   {
   AspMove *mv = NULL;
@@ -345,6 +360,10 @@ static void resume_moves( AspCore *c )
     m->now = 1;
     if( k->pos >= 0 ) /* it had begun: pos is the first chip it visited, pass how many chips of it were written */
       {
+      int64_t done = mv_written( c, k );
+      if( done != k->pass || k->stamp >= 0 )
+        asp_move_progress( c->store, k->id, k->pos, done, -1 );
+      k->pass = done;
       m->resumed = 1;
       m->k0 = k->pos;
       m->n = m->nw = k->pass;
@@ -354,6 +373,7 @@ static void resume_moves( AspCore *c )
            (long long)k->pos, (long long)( k->pos >= 0 ? k->pass : 0 ) );
     }
 
+  asp_store_wait( c->store, asp_store_mark( c->store ) );
   free( mv );
   }
 
@@ -391,6 +411,7 @@ AspCore *asp_core_open( AspStore *s, AspTank *t, const AspCoreCfg *cfg, char *er
   c->tank = t;
   c->cfg = *cfg;
   c->size = asp_tank_frames( t );
+  c->stamp = (int64_t)asp_tank_stamp( t );
   a5tick_init( &c->tk, c->size, asp_tank_peak( t ) );
   if( c->cfg.moves < 1 )
     c->cfg.moves = MV_OPEN;
@@ -480,6 +501,48 @@ static void mv_finish( AspCore *c, int i )
   mv_drop( c, i );
   }
 
+/* a move begins, or goes on: every chip written after write number stamp is its next. the row that says so must be in the
+   store before the first of them is written */
+static void mv_goes( AspCore *c, Move *m, int64_t stamp )
+  {
+  if( ! m->row )
+    return;
+  asp_move_progress( c->store, m->row, m->k0, m->nw, stamp );
+  m->mark = asp_store_mark( c->store );
+  }
+
+/* the window has gone to the loop file and opens again somewhere else: the chips written from here on are no move's until
+   it goes on. that must be in the store before any chip is written */
+static void mv_hold( AspCore *c )
+  {
+  for( int i = 0; i < c->nmv; i++ )
+    {
+    Move *m = c->mv + i;
+    if( ! m->started || ! m->row )
+      continue;
+    asp_move_progress( c->store, m->row, m->k0, m->nw, -1 );
+    c->hold = asp_store_mark( c->store );
+    }
+  }
+
+/* chip a is about to be written: the rows that say whose it is must be in first. they were given to the store's thread
+   ticks ago, so there is hardly ever anything to wait for */
+static void mv_rows_in( AspCore *c, int64_t a )
+  {
+  if( c->hold )
+    asp_store_wait( c->store, c->hold );
+  c->hold = 0;
+
+  for( int i = 0; i < c->nmv; i++ )
+    {
+    Move *m = c->mv + i;
+    if( ! m->mark || a < m->vfirst )
+      continue;
+    asp_store_wait( c->store, m->mark );
+    m->mark = 0;
+    }
+  }
+
 /* chip a has gone to the tank: the moves that visited it have it written */
 static void win_wrote( AspCore *c, int64_t a )
   {
@@ -491,7 +554,7 @@ static void win_wrote( AspCore *c, int64_t a )
     m->nw++;
     m->vfirst++;
     if( m->row )
-      asp_move_progress( c->store, m->row, m->k0, m->nw );
+      asp_move_progress( c->store, m->row, m->k0, m->nw, c->stamp );
     if( m->fin && m->nw == m->n )
       mv_finish( c, i );
     }
@@ -533,7 +596,9 @@ static void win_write( AspCore *c, const A5Chip *w )
   h.f.pass = (uint64_t)a5tick_lap( &c->tk, w->a );
   h.f.seq = (uint64_t)asp_log_last( c->store );
   h.f.peak = c->tk.peak;
+  h.f.stamp = (uint64_t)++c->stamp; /* counted even if the write fails: the moves count it too */
 
+  mv_rows_in( c, w->a );
   if( asp_tank_chip_write( c->tank, (uint32_t)k, &h, w->mix ) )
     logf_( c, "error", "{\"what\":\"chip not written\",\"chip\":%lld}", (long long)k );
   win_wrote( c, w->a );
@@ -580,6 +645,7 @@ static void win_flush( AspCore *c )
 
   while( ( w = a5tick_flush( &c->tk ) ) )
     win_write( c, w );
+  mv_hold( c );
   }
 
 /* the list of adds is done, and begun again */
@@ -732,8 +798,12 @@ static void mv_visit( AspCore *c, Move *m, int64_t a )
       }
     }
 
-  if( m->nw == m->n )
+  if( m->nw ==
+      m->n ) /* it begins, or goes on: this chip and those after it are written one after the other, from here */
+    {
     m->vfirst = a;
+    mv_goes( c, m, c->stamp + a - c->tk.first );
+    }
   m->n++;
   m->nk = ( k + 1 ) % c->tk.chips;
 

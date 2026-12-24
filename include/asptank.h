@@ -34,6 +34,9 @@ int asp_tank_rate( AspTank *t );
 // last log event the tank included when it was opened
 uint64_t asp_tank_seq( AspTank *t );
 
+// the highest stamp of any chip (aspchip.h): the number of the last write the core made to this file
+uint64_t asp_tank_stamp( AspTank *t );
+
 // 64 hex chars
 int asp_tank_bind( AspTank *t, const char *session_hex );
 
@@ -48,7 +51,7 @@ int asp_tank_chip_frames( AspTank *t, uint32_t k );
 
 /* the stream: chip k read or written whole, by handles of their own, so the tick reads chip k+1 and writes chip k with
    no seek (but the wrap from the last chip to the first). read: 0 good, -1 io, -2 bad header, -3 frames fail their crc.
-   write: the caller sets iter, pass, seq, peak, out_shift, flags in h; the rest is filled in. mix has 2 * frames int64. */
+   write: the caller sets iter, pass, seq, peak, out_shift, flags, stamp in h; the rest is filled in. mix has 2 * frames int64. */
 int asp_tank_chip_read( AspTank *t, uint32_t k, AspChipHead *h, int64_t *mix );
 
 // write chip k whole; 0 good, -1 failed

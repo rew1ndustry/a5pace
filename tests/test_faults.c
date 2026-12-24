@@ -3,7 +3,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <signal.h>
 #include <sys/resource.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #include "aspcore.h"
 #include "aspengine.h"
@@ -144,8 +146,8 @@ static void record( Rig *r )
   CHECK( ! "a take was recorded" );
   }
 
-/* put n takes of two ticks in the loop, all different */
-static void import( Rig *r, int n )
+/* put n takes of so many ticks in the loop, all different */
+static void import_long( Rig *r, int n, int ticks )
   {
   static int32_t pcm[2 * ASP_TICK];
 
@@ -158,11 +160,17 @@ static void import( Rig *r, int n )
     AspTakeW *w = asp_tw_open( part, asp_artist_id( r->s ), 2, 48000, 0 );
     for( int k = 0; k < 2 * ASP_TICK; k++ )
       pcm[k] = ( k * 7919 + i ) % 100000 * 1000;
-    asp_tw_put( w, pcm, ASP_TICK );
-    asp_tw_put( w, pcm, ASP_TICK );
+    for( int k = 0; k < ticks; k++ )
+      asp_tw_put( w, pcm, ASP_TICK );
     asp_tw_close( w, 0, NULL );
     CHECK( asp_core_gen_add( r->c, &iter, strrchr( part, '/' ) + 1, "file", "", 0, 0, 1 ) > 0 );
     }
+  }
+
+/* the same, of two ticks */
+static void import( Rig *r, int n )
+  {
+  import_long( r, n, 2 );
   }
 
 /* a new take's correction is listed before it begins. its gain is changed then, and the run is killed half way through:
@@ -368,6 +376,106 @@ static void rebuilt_half_way( void )
   rig_close( &r );
   }
 
+/* the run that will be killed: its rows are written by the scribe, which is made slow, so when the kill comes the store is
+   behind the loop. it wipes takes longer than the loop, and dies `ticks` later; or, if resync is given, it loses the
+   alignment then, and dies that much later still */
+static void run_and_die( int tell, int ticks, int resync )
+  {
+  AspCoreCfg cfg;
+  Rig r;
+  char row[40] = "";
+
+  setenv( "ASP_SCRIBE_PAUSE_MS", "150", 1 );
+  asp_core_defaults( &cfg );
+  cfg.live = 0;
+  rig_open( &r, &cfg );
+  asp_store_keeper( r.s );
+  sim_sync( &r.sim );
+  import_long( &r, 3, 45 );
+  if( ! settle( &r, 400 ) )
+    _exit( 1 );
+  for( int i = 0; i < 500 && strcmp( row, "3" ); i++ ) /* until the takes have their rows */
+    {
+    usleep( 10000 );
+    asp_store_poll( r.s );
+    asp_store_wait( r.s, asp_store_mark( r.s ) );
+    ask( &r, "select count(*) from takes", row, sizeof row );
+    }
+
+  asp_core_wipe( r.c, 1 );
+  for( int i = 0; i < ticks; i++ )
+    sim_step( &r.sim );
+  if( resync )
+    {
+    asp_core_edge( r.c, 0, 100 );
+    for( int i = 0; i < resync; i++ )
+      sim_step( &r.sim );
+    }
+
+  if( write( tell, r.dir, sizeof r.dir ) != sizeof r.dir )
+    _exit( 1 );
+  raise( SIGKILL );
+  }
+
+/* a run is really killed, with rows still on their way to the store: the resume must see by the loop itself how far each
+   move got. returns how many chips further that was than the store said */
+static int killed_behind( int ticks, int resync )
+  {
+  AspCoreCfg cfg;
+  Rig r;
+  int p[2], rc;
+  char path[300], e[ASP_ERR], said[40], found[40];
+
+  if( pipe( p ) )
+    return 0;
+  fflush( stdout );
+  pid_t pid = fork();
+  if( ! pid )
+    run_and_die( p[1], ticks, resync );
+  close( p[1] );
+
+  memset( &r, 0, sizeof r );
+  rc = read( p[0], r.dir, sizeof r.dir ) == (ssize_t)sizeof r.dir;
+  close( p[0] );
+  waitpid( pid, NULL, 0 );
+  CHECK( rc );
+  if( ! rc )
+    return 0;
+
+  snprintf( path, sizeof path, "%s/s", r.dir );
+  snprintf( r.tank, sizeof r.tank, "%s/loop.d64", r.dir );
+  r.s = asp_open( path, 0, e );
+  ask( &r, "select sum(pass) from moves", said, sizeof said );
+  asp_core_defaults( &cfg );
+  cfg.live = 0;
+  core_start( &r, &cfg );
+  ask( &r, "select sum(pass) from moves", found, sizeof found );
+  CHECK( asp_core_moves( r.c ) == 3 );
+
+  sim_sync( &r.sim );
+  CHECK( settle( &r, 400 ) );
+  CHECK( differ( &r ) == 0 );
+  AspCoreStatus st;
+  asp_core_status( r.c, &st );
+  CHECK( st.loop_takes == 0 );
+  rig_close( &r );
+  return atoi( found ) - atoi( said );
+  }
+
+/* kills at several moments. in some of them the store must have been behind, or nothing was tried */
+static void killed_while_writing( void )
+  {
+  int behind = 0;
+
+  behind += killed_behind( 34, 0 );
+  behind += killed_behind( 41, 0 );
+  behind += killed_behind( 58, 0 );
+  CHECK( behind > 0 );
+  killed_behind( 45, 3 ); /* the window has gone to the loop, and the hunt is on */
+  killed_behind( 45, 42 ); /* it plays again: chips are written that are not the moves' yet */
+  killed_behind( 45, 45 ); /* and now they have gone on */
+  }
+
 /* the scenes, each on a space of its own */
 int main( void )
   {
@@ -377,6 +485,7 @@ int main( void )
   file_gone();
   quit_in_the_hunt();
   rebuilt_half_way();
+  killed_while_writing();
   if( fails )
     printf( "%d FAILED\n", fails );
   else

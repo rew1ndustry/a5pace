@@ -3,8 +3,8 @@
    recording, automix, gain and pan, a take muted and played again, and an undo, over a few passes. the loop and the
    output have a sum each, so a
    change to how the output is brought down to fit can be told from a change to the loop itself.
-   it is played twice, the second time with a clock that makes every tick look seconds late: time may be reported, but
-   must decide nothing, so the sums must be the same.
+   it is played twice, the second time with a clock that makes every tick look seconds late, and with the rows of the store
+   queued for a thread of their own: time may be reported, but must decide nothing, so the sums must be the same.
    if a change is meant to alter the sound, run it with --print and put the new sums here, saying why in the commit. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -74,8 +74,9 @@ static void mix_take( AspCore *c, AspStore *s, int64_t id, const AspMixCmd *m )
     asp_core_mix( c, k.iter, k.off, m );
   }
 
-/* play the performance in a space of its own and add up what came out; 0 if it could be done */
-static int perform( Sums *sums )
+/* play the performance in a space of its own and add up what came out; queued: with a keeper and a scribe, as a5pace has.
+   0 if it could be done */
+static int perform( Sums *sums, int queued )
   {
   static int64_t mix[2 * LOOP];
   char dir[] = "/tmp/golden_testXXXXXX", p[300], e[ASP_ERR], cmd[400];
@@ -90,6 +91,8 @@ static int perform( Sums *sums )
   setenv( "XDG_CONFIG_HOME", p, 1 );
   snprintf( p, sizeof p, "%s/s", dir );
   AspStore *s = asp_create( p, "{\"name\":\"golden\"}", e );
+  if( queued )
+    asp_store_keeper( s );
   snprintf( p, sizeof p, "%s/loop.d64", dir );
   AspTank *t = asp_tank_create( p, LOOP, 48000, e, sizeof e );
   asp_tank_bind( t, asp_session_id( s ) );
@@ -126,6 +129,7 @@ static int perform( Sums *sums )
     if( i == 12 * lap )
       asp_core_undo( c, 0, 0 );
     sim_step( &sim );
+    asp_store_poll( s );
     }
 
   asp_core_drain( c );
@@ -171,7 +175,7 @@ int main( int argc, char **argv )
   {
   Sums a, b;
 
-  if( perform( &a ) )
+  if( perform( &a, 0 ) )
     return 1;
 
   if( argc > 1 && ! strcmp( argv[1], "--print" ) )
@@ -182,7 +186,7 @@ int main( int argc, char **argv )
     }
 
   late = 1;
-  if( perform( &b ) )
+  if( perform( &b, 1 ) )
     return 1;
   if( a.tank != b.tank || a.out != b.out || a.rebuilt != b.rebuilt || a.takes != b.takes || a.left != b.left )
     {

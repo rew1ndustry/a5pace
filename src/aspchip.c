@@ -48,6 +48,7 @@ void asp_chip_pack( const AspChipHead *h, unsigned char o[ASP_CHIP_HEAD] )
   asp_st32( o + 60, h->f.rate );
   memcpy( o + 64, h->f.session, 32 );
   asp_st32( o + 96, h->f.dcrc );
+  asp_st64( o + 104, h->f.stamp );
   asp_st32( o + 100, asp_crc32( 0, o, ASP_CHIP_HEAD ) ); /* hcrc was zero while summed */
   }
 
@@ -86,5 +87,6 @@ int asp_chip_unpack( const unsigned char in[ASP_CHIP_HEAD], AspChipHead *h, int 
   memcpy( h->f.session, in + 64, 32 );
   h->f.dcrc = asp_ld32( in + 96 );
   h->f.hcrc = asp_ld32( in + 100 );
+  h->f.stamp = asp_ld64( in + 104 );
   return 0;
   }

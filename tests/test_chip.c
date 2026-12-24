@@ -33,6 +33,7 @@ int main( void )
   h.f.rate = 48000;
   memset( h.f.session, 0x5a, 32 );
   h.f.dcrc = 0xdeadbeef;
+  h.f.stamp = 0x1122334455667788ull;
 
   asp_chip_pack( &h, b );
   CHECK( ! memcmp( b, "a5chip\xA5\xA1", 8 ) );
@@ -42,7 +43,8 @@ int main( void )
   CHECK( g.f.out_shift == -3 && g.f.flags == 1 && g.f.index == 41 && g.f.chips == 100 && g.f.frames == 9600 &&
          g.f.rate == 48000 );
   CHECK( g.f.dcrc == 0xdeadbeef && ! memcmp( g.f.session, h.f.session, 32 ) );
-  CHECK( ! memcmp( b + 104, "\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0", 23 ) );
+  CHECK( g.f.stamp == 0x1122334455667788ull && b[104] == 0x88 );
+  CHECK( ! memcmp( b + 112, "\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0", 15 ) );
 
   memcpy( c, b, sizeof c );
   c[20] ^= 1; /* a flipped bit */

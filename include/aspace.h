@@ -1,6 +1,6 @@
 /* aspace.h: the one header for a host that embeds the core (a phone app, a plugin, a test, a5pace itself).
    link libaspace.a (make lib) with libFLAC and sqlite. the library has no main, no sockets, no audio device, no clock and
-   no threads of its own but the keeper (keeper.h). a host does three things:
+   no threads of its own but the keeper (keeper.h) and the scribe (scribe.h), if the host asks for them with asp_store_keeper. a host does three things:
 
      1. open:   AspStore *s = asp_open( dir, 0, err );  AspTank *t = asp_tank_open( dir/cache/loop.d64, err, n );
                 AspCoreCfg cfg; asp_core_defaults( &cfg ); AspCore *c = asp_core_open( s, t, &cfg, err, n );

@@ -1433,7 +1433,7 @@ static int cmd_run( int argc, char **argv )
 
     asp_store_poll( r.store );
     if( ctl_watchers( r.ctl ) || ( r.sim.tickn % 25 ) == 0 )
-      last = asp_log_since( r.store, last, ev_cb, &r );
+      last = asp_log_new( r.store, last, ev_cb, &r );
     }
 
   tape_close( &r, 0 );

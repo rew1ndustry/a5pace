@@ -19,7 +19,9 @@
      64  u8  session[32]   sha-256 of the store's session, zero if not bound
      96  u32 dcrc          crc32 of the frames as written (the 16 * frames bytes after the header)
      100 u32 hcrc          crc32 of this header with hcrc zero
-     104 24 bytes reserved, zero
+     104 u64 stamp         how many chips the core had written to this file, ever, counting this one (0: not by the core)
+                             a tool that changes a closed loop keeps it
+     112 16 bytes reserved, zero
 
    The iterations on disk must either all match or fall by exactly 1 at one edge (the restart point). Anything else
    is a corrupt loop: a5rebuild, outside the core. */
@@ -41,6 +43,7 @@
     uint32_t flags, index, chips, frames, rate;
     unsigned char session[32];
     uint32_t dcrc, hcrc;
+    uint64_t stamp;
     } f;
 
   unsigned char pad[ASP_CHIP_HEAD];
