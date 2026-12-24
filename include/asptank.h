@@ -58,6 +58,10 @@ int asp_tank_chip_read( AspTank *t, uint32_t k, AspChipHead *h, int64_t *mix );
 // write chip k whole; 0 good, -1 failed
 int asp_tank_chip_write( AspTank *t, uint32_t k, const AspChipHead *h, const int64_t *mix );
 
+/* read every chip, crc and all, changing nothing: 0 all good, -1 not, err says which. for the tools, before they store a take
+   and change a closed tank: a walk that met a bad chip would stop with the loop part changed */
+int asp_tank_check( AspTank *t, char *err, int errn );
+
 /* n frames at pos, wrapping round the loop. mix has 2n int64 */
 int asp_tank_get( AspTank *t, int64_t pos, int64_t n, int64_t *mix );
 

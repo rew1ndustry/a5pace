@@ -160,6 +160,16 @@ int main( int argc, char **argv )
       asp_tank_close( t );
       t = NULL;
       } /* a5pace will not start on it, and says to run a5rebuild */
+
+    /* before anything is stored: a damaged chip would stop the move half way */
+    if( t && ( clear || insert ) && asp_tank_check( t, err, sizeof err ) )
+      {
+      fprintf( stderr, "a5click: %s: run a5rebuild %s, then try again\n", err, dir );
+      asp_tank_close( t );
+      asp_close( s );
+      return 1;
+      }
+
     if( clear )
       {
       int n = asp_click_clear( s, t );
@@ -276,7 +286,7 @@ int main( int argc, char **argv )
       }
     printf( "  %-10s %d clicks, take %lld (iteration %lld), %s%s\n", styles[k], ne, (long long)id, (long long)iter,
             insert ? "in the loop" : "kept, not in the loop (--insert to play it)",
-            fd >= 0 || t || ! insert ? "" : " (the loop will be rebuilt at the next start)" );
+            fd >= 0 || t || ! insert ? "" : " (there is no usable loop file: run a5rebuild)" );
     }
 
   free( ev );

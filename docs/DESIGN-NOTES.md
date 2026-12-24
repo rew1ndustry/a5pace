@@ -45,3 +45,4 @@ The moves rule and chip model (nut, firm), and the project status notes as they 
 - The walk goes round again only for takes that wrap past the end of the loop, or are longer than it. Each job begins at the chip its take starts on, so its file is read forward.
 - The step path (`asp_job_step`, `asp_job_goto` and the rest) is gone. So are the random write to the tank, and the stale flag that went with it: a chip on disk always matches its crc.
 - A tank with a flag we do not know is refused when it is opened, and a5pace says to run `a5rebuild`. This is for spaces made or changed by the older `a5create`, `a5click` or `a5import`. The core plays a chip with a bad crc as silence and writes the silence back, so such a tank must never be opened.
+- A walk that meets a damaged chip stops with the loop part changed. So `a5click` and `a5import` read every chip first (`asp_tank_check`), and if one is bad they store nothing, change nothing, and say to run `a5rebuild`.

@@ -389,6 +389,22 @@ int asp_tank_chip_write( AspTank *t, uint32_t k, const AspChipHead *in, const in
   return 0;
   }
 
+// read every chip through, changing nothing; -1 at the first that is not good
+int asp_tank_check( AspTank *t, char *err, int errn )
+  {
+  int64_t mix[2 * BLK];
+  AspChipHead h;
+
+  for( uint32_t k = 0; k < t->chips; k++ )
+    if( asp_tank_chip_read( t, k, &h, mix ) )
+      {
+      if( err )
+        snprintf( err, errn, "chip %u of the loop file is damaged", k );
+      return -1;
+      }
+  return 0;
+  }
+
 // zero every chip, and the peak
 int asp_tank_clear( AspTank *t )
   {

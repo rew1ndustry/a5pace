@@ -150,6 +150,15 @@ int main( int argc, char **argv )
       t = NULL;
       } /* a5pace will not start on it, and says to run a5rebuild */
 
+    /* before anything is stored: a damaged chip would stop the move half way */
+    if( t && in && asp_tank_check( t, err, sizeof err ) )
+      {
+      fprintf( stderr, "a5import: %s: run a5rebuild %s, then import again\n", err, dir );
+      asp_tank_close( t );
+      asp_close( s );
+      return 1;
+      }
+
     iter = asp_gen_next_iter( s );
     char part[1300];
     if( asp_tmp_path( s, part, sizeof part ) || asp_audio_to_take( file, part, &h, err, sizeof err ) )
@@ -162,7 +171,7 @@ int main( int argc, char **argv )
       asp_tank_close( t );
     asp_close( s );
     if( id >= 0 && in && ! t )
-      printf( "(the loop will be rebuilt at the next start)\n" );
+      printf( "(there is no usable loop file: run a5rebuild %s)\n", dir );
     }
 
   if( id < 0 )

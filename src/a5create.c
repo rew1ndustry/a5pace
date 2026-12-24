@@ -179,7 +179,11 @@ int main( int argc, char **argv )
               "\"peak\":%lld,\"generated\":\"file\"}",
               lev, lev, sch == 1, (long long)frames, (long long)pk );
     asp_take_set_state( s, k.id, st, "a5create", 0 );
-    asp_move_take( t, s, k.id, -1, 0, -1, (AspPlace)ASP_PLACE_OFF, ( AspPlace ){ lev, lev, 0 } );
+    if( asp_move_take( t, s, k.id, -1, 0, -1, (AspPlace)ASP_PLACE_OFF, ( AspPlace ){ lev, lev, 0 } ) )
+      {
+      fprintf( stderr, "a5create: could not put the file in the loop: run a5rebuild %s\n", dir );
+      return 1;
+      }
     printf( "  %s is the loop: %s, take %lld\n", from, sch == 1 ? "mono" : "stereo", (long long)k.id );
     }
 
