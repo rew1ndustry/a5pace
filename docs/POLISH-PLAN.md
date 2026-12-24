@@ -59,10 +59,7 @@ Leave `a5droid.c` alone: it does not compile here, so it cannot be proved.
 
 **4.1 Take the clock out of decisions.** Done and reviewed 2026-12-23. `--moves N` replaces `--budget`; see the end of `DESIGN-NOTES.md`.
 
-**4.1b A quieter log.** Sonnet.
-
-- Write `top` and `wrap` only for a pass with a take, a move or a slow tick. `test_core` counts `top` events, and a5web skips both; nothing else reads them.
-- Test: ten empty passes add nothing to the log.
+**4.1b A quieter log.** Done 2026-12-23, see the end of `DESIGN-NOTES.md`.
 
 **4.2 Split the core in two.** Opus.
 

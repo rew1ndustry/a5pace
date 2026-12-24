@@ -20,7 +20,7 @@ static int fails;
 
 #define LOOP 300017 /* an odd length, 6.25 s */
 #define LAT 7001 /* the simulated round trip */
-#define MAXT ( 48000 * 70 ) /* frames of history kept */
+#define MAXT ( 48000 * 200 ) /* frames of history kept */
 #define AMP 0.1
 #define BLEN 19200 /* a burst: 0.4 s */
 
@@ -182,7 +182,7 @@ int main( void )
       }
     }
   CHECK( count( sd, "new" ) == 2 && count( sd, "end" ) == 2 );
-  CHECK( count( sd, "sync_found" ) == 1 && count( sd, "top" ) >= 3 );
+  CHECK( count( sd, "sync_found" ) == 1 && count( sd, "top" ) >= 2 );
 
   /* the first take holds the burst at the right place in the loop, sample for sample */
   int64_t P0 = ( T0 - origin * ASP_TICK ) % LOOP, sec0 = P0 / 48000;
@@ -271,6 +271,20 @@ int main( void )
     asp_core_status( c, &st );
     } while( st.phase == 0 && ++guard < 1000 );
   CHECK( st.phase == 1 && st.latency == LAT && st.origin > origin && count( sd, "sync_found" ) == 2 );
+
+    /* 5. passes with no take, no move and no slow tick add nothing to the log */
+    {
+    int pass = LOOP / ASP_TICK + 1;
+    for( int i = 0; i < 3 * pass; i++ )
+      step( c ); /* the last take ends, and its passes are marked */
+    int tops = count( sd, "top" ), wraps = count( sd, "wrap" ), slow = count( sd, "slow_phase" );
+    int takes = count( sd, "new" );
+    for( int i = 0; i < 10 * pass; i++ )
+      step( c );
+    CHECK( count( sd, "new" ) == takes );
+    if( count( sd, "slow_phase" ) == slow ) /* a slow machine is allowed its marks */
+      CHECK( count( sd, "top" ) == tops && count( sd, "wrap" ) == wraps );
+    }
 
   asp_core_close( c );
   asp_tank_close( t );

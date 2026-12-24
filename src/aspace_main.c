@@ -39,8 +39,8 @@
      message), and it stops reading stdin and writing stdout at once and ticks on silence as fast as it can; if the
      edge closes first, the same happens.
    - the tank is never marked dirty and never rebuilt by the core; a5rebuild is the last resort, outside it.
-   - the log's top event carries the worst tick load of the pass (percent of a tick), METER the load of the last
-     tick. */
+   - the log gets its top and wrap events only for a pass with a take, a move or a slow phase.
+   - the top event carries the worst tick load of the pass (percent of a tick), METER the load of the last tick. */
 #define _POSIX_C_SOURCE 200809L
 #include <stdio.h>
 #include <stdlib.h>

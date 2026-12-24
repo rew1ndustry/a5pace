@@ -57,3 +57,10 @@ The moves rule and chip model (nut, firm), and the project status notes as they 
 - Two kinds can take the number open above N: a move resumed after a kill, and the removal of a take that was thrown away, whose file is opened at once.
 - Time is still measured, for the tick load, the meters and the `slow_phase` events.
 - Tests: `test_golden` plays its performance a second time with a clock that makes every tick look late, and the sums must be the same. `test_faults` wipes 40 takes, 4 at a time.
+
+## A quieter log (POLISH-PLAN 4.1b, 2026-12-23)
+
+- `top` and `wrap` are written only for a pass with a take, a move or a slow tick. Each looks back to where the last one was due.
+- A slow tick is one with a `slow_phase` event: a phase of over 20 ms.
+- So the log no longer counts passes: the `pass` number in `wrap` can jump.
+- The test is the last part of `tests/test_core.c`: ten empty passes add no `top` or `wrap`.

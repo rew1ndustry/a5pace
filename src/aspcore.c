@@ -116,7 +116,12 @@ struct AspCore
      reached, where the moves visit; this tick's record start (frames from the loop's start) */
   int64_t chips, wa0, wa1, w_enter, v_enter, w_P;
   int drain; /* closing: every move runs as if it were NOW, until none is left */
+  /* BUSY_TOP, BUSY_WRAP: there has been a take, a move or a slow phase since the last top, the last wrap, was due */
+  int busy;
   };
+
+#define BUSY_TOP 1
+#define BUSY_WRAP 2
 
 static int win_fits( const AspCore *c, int64_t latency );
 
@@ -147,8 +152,11 @@ static void lap( AspCore *c, const char *what, double *t0 )
   {
   double t = now_ms();
   if( t - *t0 > SLOW_MS )
+    {
+    c->busy = BUSY_TOP | BUSY_WRAP;
     logf_( c, "slow_phase", "{\"what\":\"%s\",\"ms\":%.0f,\"recpos\":%lld}", what, t - *t0,
            (long long)( ( ( c->tick - c->origin ) * ASP_TICK ) % c->size ) );
+    }
   *t0 = now_ms();
   }
 
@@ -1840,8 +1848,10 @@ static void play_tick( AspCore *c, const int32_t *in, int32_t *out )
     {
     if( c->newt )
       ++c->iter;
-    logf_( c, "top", "{\"iter\":%llu,\"peak\":%llu,\"take\":%d,\"load\":%.0f,\"moves\":%d}",
-           (unsigned long long)c->iter, (unsigned long long)c->peak, track, c->load_max, c->nmv );
+    if( c->busy & BUSY_TOP ) /* an empty pass is not logged */
+      logf_( c, "top", "{\"iter\":%llu,\"peak\":%llu,\"take\":%d,\"load\":%.0f,\"moves\":%d}",
+             (unsigned long long)c->iter, (unsigned long long)c->peak, track, c->load_max, c->nmv );
+    c->busy &= ~BUSY_TOP;
     c->load_max = 0;
     c->newt = track;
     lap( c, "top", &t0 );
@@ -1874,7 +1884,9 @@ static void play_tick( AspCore *c, const int32_t *in, int32_t *out )
     if( outpos < ASP_TICK )
       {
       ++c->pass;
-      logf_( c, "wrap", "{\"iter\":%llu,\"pass\":%lld}", (unsigned long long)c->iter, (long long)c->pass );
+      if( c->busy & BUSY_WRAP )
+        logf_( c, "wrap", "{\"iter\":%llu,\"pass\":%lld}", (unsigned long long)c->iter, (long long)c->pass );
+      c->busy &= ~BUSY_WRAP;
       }
     lap( c, "wrap", &t0 );
       {
@@ -1889,6 +1901,8 @@ static void play_tick( AspCore *c, const int32_t *in, int32_t *out )
     }
   memcpy( c->prev, c->cur, sizeof c->prev );
   c->have_prev = 1;
+  if( track || c->enc || c->nmv ) /* for the next top and wrap */
+    c->busy = BUSY_TOP | BUSY_WRAP;
   c->load = ( now_ms() - c->t_tick ) / ( ASP_TICK * 1000.0 / RATE ) * 100;
   if( c->load > c->load_max )
     c->load_max = c->load;
