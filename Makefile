@@ -164,6 +164,10 @@ bin/test_mix: tests/test_mix.c src/simedge.h $(LIBOBJ) $(SQL_OBJ)
 	@mkdir -p bin
 	$(CC) $(CFLAGS) -Wno-parentheses $(INC) $(SQL_CFLAGS) -o $@ $< $(LIBOBJ) $(SQL_OBJ) $(FLAC_LIBS) $(SQL_LIBS)
 
+bin/test_faults: tests/test_faults.c src/simedge.h $(LIBOBJ) $(SQL_OBJ)
+	@mkdir -p bin
+	$(CC) $(CFLAGS) $(INC) $(SQL_CFLAGS) -o $@ $< $(LIBOBJ) $(SQL_OBJ) $(FLAC_LIBS) $(SQL_LIBS)
+
 bin/a5pace: src/aspace_main.c src/ctlsrv.c src/simedge.h $(LIBOBJ) $(SQL_OBJ)
 	@mkdir -p bin
 	$(CC) $(CFLAGS) -Wno-unused-function $(INC) $(SQL_CFLAGS) -o $@ src/aspace_main.c src/ctlsrv.c $(LIBOBJ) $(SQL_OBJ) $(FLAC_LIBS) $(SQL_LIBS)
@@ -226,12 +230,13 @@ bin/test_gate: tests/test_gate.c build/gate.o
 
 # the tests make their own artist, not yours
 test: export XDG_CONFIG_HOME = $(CURDIR)/build/testcfg
-test: all bin/test_chip bin/test_keeper bin/test_codec bin/test_takefile bin/test_store bin/test_tank bin/test_sync bin/test_core bin/test_job bin/test_mixparse
+test: all bin/test_chip bin/test_keeper bin/test_codec bin/test_takefile bin/test_store bin/test_tank bin/test_sync bin/test_core bin/test_job bin/test_mixparse bin/test_faults
 	bin/test_chip
 	bin/test_codec
 	bin/test_takefile
 	bin/test_keeper
 	bin/test_job
+	bin/test_faults
 	bin/test_mixparse
 	bin/test_gate
 	bin/test_mix

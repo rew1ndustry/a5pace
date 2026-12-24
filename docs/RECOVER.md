@@ -16,6 +16,8 @@ and says so plainly the next time.
   in progress are listed in the session and resume after a kill. Only a loop file that is lost, the wrong size, an old format or corrupt
   needs `a5rebuild` (docs/REBUILD.md).
 
+You do not have to run `a5recover` before playing again. A new run starts in an iteration above any take the dead run left behind, and a take file is never written over one that is already there, so what was left can still be put back later.
+
 ## Noticing
 
 Every run that can write marks the log when it opens (`store_open`) and closes (`store_closed`) the session. A start that finds an

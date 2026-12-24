@@ -319,6 +319,47 @@ int64_t asp_move_add( AspStore *s, int64_t take, const int *from, const int *to,
   sqlite3_finalize( q );
   return id;
   }
+
+/* a move listed but not begun goes somewhere else */
+int asp_move_change( AspStore *s, int64_t id, const int *to, int immediate, const char *state )
+  {
+  sqlite3_stmt *q;
+  char t[64];
+  int rc;
+
+  if( s->readonly ) return -1;
+  place_text( to, t, sizeof t );
+  if( sqlite3_prepare_v2( s->db, "update moves set to_p=?, immediate=?, state=? where id=?", -1, &q, NULL ) ) return -1;
+  sqlite3_bind_text( q, 1, t, -1, SQLITE_STATIC );
+  sqlite3_bind_int( q, 2, immediate != 0 );
+  sqlite3_bind_text( q, 3, state ? state : "", -1, SQLITE_STATIC );
+  sqlite3_bind_int64( q, 4, id );
+  rc = sqlite3_step( q );
+  sqlite3_finalize( q );
+  return rc == SQLITE_DONE && sqlite3_changes( s->db ) == 1 ? 0 : -1;
+  }
+
+/* the highest iteration a killed run may have left a take in that has no row. handed to the keeper: take_pending says so. being
+   recorded: its "new" has no end after it. the generated 90000 series does not count */
+int64_t asp_top_left( AspStore *s )
+  {
+  static const char sql[] =
+    "select coalesce(max(i),0) from ("
+    " select json_extract(args_json,'$.iter') i from log where type='take_pending'"
+    " union all"
+    " select i from (select type, json_extract(args_json,'$.iter') i, lead(type) over (order by seq) nx"
+    "                from log where type in ('new','end','discarded'))"
+    "  where type='new' and coalesce(nx,'new')='new'"
+    ") where i<90000";
+  sqlite3_stmt *q;
+  int64_t top = 0;
+
+  if( sqlite3_prepare_v2( s->db, sql, -1, &q, NULL ) ) return 0;
+  if( sqlite3_step( q ) == SQLITE_ROW ) top = sqlite3_column_int64( q, 0 );
+  sqlite3_finalize( q );
+  return top;
+  }
+
 int asp_move_progress( AspStore *s, int64_t id, int64_t pos, int64_t pass )
   {
   sqlite3_stmt *q; int rc;

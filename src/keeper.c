@@ -99,7 +99,9 @@ static void *keep_main( void *u )
         char d[1200], *sl;
         snprintf( d, sizeof d, "%s", j->path );
         if( ( sl = strrchr( d, '/' ) ) ) { *sl = 0; mkdir_p( d ); }
-        if( rename( j->from, j->path ) ) j->tag = -j->tag;       /* told as a negative tag: it did not get there */
+        /* never over a file that is there: it may be a recording a killed run left, waiting for a5recover. (only this thread places
+           files, so nothing can come between the look and the rename.) told as a negative tag: it did not get there */
+        if( ! access( j->path, F_OK ) || rename( j->from, j->path ) ) j->tag = -j->tag;
         }
       asp_settle_now( j->path );
       if( j->from[0] ) pause_ms( "ASP_KEEPER_PAUSE_AFTER_MS" );  /* (for tests: placed and synced, not yet reported) */                               /* may take seconds on a card; nobody waits for it */

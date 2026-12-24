@@ -62,6 +62,37 @@ for scene in recording handed_on_unplaced handed_on_placed; do
   $B/a5control $d QUIT > /dev/null; wait $pid
 done
 
+# a take in its place but with no row when the run died: a run started without a5recover must not record over it
+d=$t/reused
+$B/a5pace new $d demo 6.25 > /dev/null
+export ASP_KEEPER_PAUSE_AFTER_MS=20000
+$B/a5pace run --live -q -S 7001 --step $d 2> /dev/null &
+pid=$!
+wait_ctl $d
+$B/a5control $d STEP 80 > /dev/null
+$B/a5control $d SIM BURST 1 0.1 2 > /dev/null
+step_until $d "select count(*) from log where type='end'"
+n=0
+while ! ls $d/takes.*/*/*.a5t > /dev/null 2>&1 && [ $n -lt 50 ]; do sleep 0.1; n=$((n+1)); done
+kill -9 $pid
+wait $pid 2> /dev/null
+rm -f $d/ctl
+unset ASP_KEEPER_PAUSE_AFTER_MS
+first=$(ls $d/takes.*/*/*.a5t)
+sum=$(md5sum < "$first")
+$B/a5pace run --live -q -S 7001 --step $d 2> /dev/null &
+pid=$!
+wait_ctl $d
+$B/a5control $d STEP 80 > /dev/null
+$B/a5control $d SIM BURST 2 0.2 2 > /dev/null
+step_until $d "select count(*)/2 from log where type='end'"
+$B/a5control $d QUIT > /dev/null
+wait $pid
+chk "reused: both takes have a file" "[ \$(ls $d/takes.*/*/*.a5t | wc -l) = 2 ]"
+chk "reused: the first is as it was" "[ \"\$(md5sum < $first)\" = \"$sum\" ]"
+chk "reused: recover puts the first back" "$B/a5recover $d > $t/rec.out && grep -q '1 put back' $t/rec.out"
+chk "reused: both have a row" "[ \$(q $d \"select count(*) from takes\") = 2 ]"
+
 # a running space is not touched
 d=$t/running; $B/a5pace new $d demo 6.25 > /dev/null
 $B/a5pace run -q -S 7001 --fast $d 2> /dev/null & pid=$!; wait_ctl $d

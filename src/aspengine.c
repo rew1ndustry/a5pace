@@ -76,7 +76,7 @@ AspJob *asp_job_open( const char *path, int64_t pos0, int64_t lo, int64_t hi, As
   const AspHdr *h = asp_tr_hdr( r );
   if( ! h->finished || osrc >= h->channels || nsrc >= h->channels ) { asp_tr_close( r ); return NULL; }
   AspJob *j = calloc( 1, sizeof *j );
-  j->buf = malloc( (size_t)ASP_TICK * h->channels * 4 );
+  if( j ) j->buf = malloc( (size_t)ASP_TICK * h->channels * 4 );
   if( ! j || ! j->buf ) { free( j ? j->buf : NULL ); free( j ); asp_tr_close( r ); return NULL; }
   j->r = r; j->ch = h->channels; j->pos0 = pos0;
   j->lo = lo < 0 ? 0 : lo;
@@ -437,6 +437,21 @@ int asp_rebuild( AspTank *t, AspStore *s, int64_t upto )
   return rc;
   }
 
+/* the moves a killed run left half done are done by making the loop anew: each take is given the state its move was bringing, and the
+   list is empty. (left there, the next run would do the rest of each move to a loop that never had the first part) */
+static int settle_moves( AspStore *s )
+  {
+  AspMove m;
+
+  while( asp_moves_list( s, &m, 1 ) == 1 )
+    {
+    if( m.state[0] && asp_take_set_state( s, m.take, m.state, "rebuild", -1 ) < 0 ) return -1;
+    if( asp_move_done( s, m.id ) ) return -1;
+    }
+  return 0;
+  }
+
+/* the loop file made anew from the store */
 int asp_rebuild_file( AspStore *s, const char *path, char *err, int errn )
   {
   const char *d = asp_descriptor( s ), *p = d ? strstr( d, "\"loop\":" ) : NULL;
@@ -446,7 +461,8 @@ int asp_rebuild_file( AspStore *s, const char *path, char *err, int errn )
   AspTank *t = asp_tank_create( path, frames, 48000, err, errn );
   if( ! t ) return -1;
   asp_tank_bind( t, asp_session_id( s ) );
-  int rc = asp_rebuild( t, s, -1 );
+  int rc = settle_moves( s );
+  if( ! rc ) rc = asp_rebuild( t, s, -1 );
   asp_tank_close( t );
   if( rc ) snprintf( err, errn, "rebuild failed" );
   return rc ? -1 : 0;

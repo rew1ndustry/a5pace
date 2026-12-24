@@ -85,9 +85,13 @@ int  asp_peaks_need( AspStore *s, int64_t after, int64_t *ids, int max );
 typedef struct { int64_t id, take, pos, pass; int immediate, osrc, nsrc; int from[6], to[6]; char state[300]; } AspMove;
 /* state: the take's state json after the move; the core stores it when the move is done, and a resumed move brings it back */
 int64_t asp_move_add( AspStore *s, int64_t take, const int *from, const int *to, int osrc, int nsrc, int immediate, const char *state );
+int  asp_move_change( AspStore *s, int64_t id, const int *to, int immediate, const char *state );   /* a move listed but not begun goes somewhere else */
 int  asp_move_progress( AspStore *s, int64_t id, int64_t pos, int64_t pass );
 int  asp_move_done( AspStore *s, int64_t id );
 int  asp_moves_list( AspStore *s, AspMove *out, int max );          /* oldest first; returns how many */
+
+/* the highest iteration a killed run may have left a take in that has no row (0: none); a5recover puts such takes back there */
+int64_t asp_top_left( AspStore *s );
 
 /* named mixes label a log point */
 int  asp_mix_name( AspStore *s, const char *name, int64_t seq );

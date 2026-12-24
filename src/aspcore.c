@@ -27,9 +27,27 @@ typedef struct
 /* a move is done to the chips one at a time as the output reaches them (see the window below). started: its first chip has been
    visited (it is then listed in the store); k0: that chip; nk: the chip it visits next (it keeps to the output's order, so a resume can
    replay it); n visits made in memory, nw of them written to the tank (vfirst: the loop chip number, unrolled, of the first not yet
-   written); fin: no visit left; bad: it failed; fc: the chip its take starts on */
-typedef struct { AspJob *job; int64_t id, row; int now; char st[300];
-                 int started, fin, bad; int64_t fc, k0, nk, n, nw, vfirst; } Move;
+   written); fin: no visit left; bad: it failed; fc: the chip its take starts on.
+   the take's file is only open (job) from the first visit to the last, and at most MV_OPEN files are open at once: a wipe of a big
+   space waits its turn rather than run out of files. from, to, osrc, nsrc: the change itself, known before the file is opened.
+   resumed: it had begun in a run that was killed, and goes on at chip nk whatever else is waiting. a file that will not open is
+   tried again (retry: the first tick it may be; fails: how often in a row while draining with nothing else running) */
+#define MV_OPEN  64
+#define MV_RETRY 5
+#define MV_FAILS 3
+typedef struct
+  {
+  AspJob  *job;
+  AspPlace from, to;
+  int      osrc, nsrc;
+  int64_t  id, row;
+  int      now;
+  char     st[300];
+  char    *part;                  /* a take that was thrown away has no row: its file, still to be opened (else NULL) */
+  int      started, fin, bad, resumed, told, fails;
+  int64_t  retry;
+  int64_t  fc, k0, nk, n, nw, vfirst;
+  } Move;
 
 /* a chip in the window: the tank's chip a (a = lap * chips + k, counted from the tick the loop began) in memory */
 typedef struct { AspChipHead h; int64_t a; int64_t mix[2 * ASP_TICK]; } WChip;
@@ -192,26 +210,32 @@ void asp_core_defaults( AspCoreCfg *c )
 
 /* the moves a run left in the store's list (a kill): each goes on as if it were NOW, from the last chip written. a take that has no state
    yet (a new one) takes the state the move brings, and one that has takes it too: the in-memory take is where the moves are going */
-static Move *mv_add( AspCore *c, AspJob *j, int64_t id, const char *st );
+static Move *mv_add( AspCore *c, int64_t id, int64_t pos0, AspPlace from, int osrc, AspPlace to, int nsrc, const char *st );
 static void resume_moves( AspCore *c )
   {
-  enum { MAX = 1024 };
-  AspMove *mv = malloc( MAX * sizeof *mv );
-  int n = mv ? asp_moves_list( c->store, mv, MAX ) : 0;
+  AspMove *mv = NULL;
+  int n = 0, max = 256;
   Load ld = { c };
+
+  for( ;; max *= 2 )                                     /* however many there are */
+    {
+    AspMove *more = realloc( mv, max * sizeof *mv );
+    if( ! more ) { logf_( c, "error", "{\"what\":\"no memory for the moves to resume\"}" ); break; }
+    mv = more;
+    n = asp_moves_list( c->store, mv, max );
+    if( n < max ) break;
+    }
   for( int i = 0; i < n; i++ )
     {
-    AspMove *k = mv + i; AspPlace f, g;
+    AspMove *k = mv + i; AspPlace f, g; AspTake t;
     memcpy( &f, k->from, sizeof f ); memcpy( &g, k->to, sizeof g );
     if( k->state[0] ) load_cb( k->take, k->state, &ld );
-    AspJob *j = asp_job_take( c->store, k->take, 0, -1, f, k->osrc, g, k->nsrc );
-    Move *m = mv_add( c, j, k->take, k->state );
-    if( ! m ) { asp_move_done( c->store, k->id ); continue; }
+    int64_t pos0 = asp_take_get( c->store, k->take, &t ) ? 0 : t.off * t.rate;
+    Move *m = mv_add( c, k->take, pos0, f, k->osrc, g, k->nsrc, k->state );
     m->row = k->id; m->now = 1;
     if( k->pos >= 0 )                                    /* it had begun: pos is the first chip it visited, pass how many chips of it were written */
       {
-      asp_job_replay( j, c->size, (uint32_t)k->pos, k->pass );
-      m->started = 1; m->k0 = k->pos; m->n = m->nw = k->pass; m->nk = ( k->pos + k->pass ) % c->chips;
+      m->resumed = 1; m->k0 = k->pos; m->n = m->nw = k->pass; m->nk = ( k->pos + k->pass ) % c->chips;
       }
     logf_( c, "move_resumed", "{\"take\":%lld,\"first_chip\":%lld,\"chips_done\":%lld}", (long long)k->take, (long long)k->pos, (long long)( k->pos >= 0 ? k->pass : 0 ) );
     }
@@ -226,6 +250,8 @@ AspCore *asp_core_open( AspStore *s, AspTank *t, const AspCoreCfg *cfg, char *er
     { if( err ) snprintf( err, errn, "the tank belongs to another session" ); return NULL; }
   if( asp_tank_frames( t ) < 4 * ASP_TICK )
     { if( err ) snprintf( err, errn, "the loop is too short" ); return NULL; }
+  if( cfg->declared_latency > 0 && asp_tank_frames( t ) < cfg->declared_latency + 4 * ASP_TICK )
+    { if( err ) snprintf( err, errn, "the loop is too short for the declared latency" ); return NULL; }
   AspCore *c = calloc( 1, sizeof *c );
   c->store = s; c->tank = t; c->cfg = *cfg; c->size = asp_tank_frames( t ); c->chips = asp_tank_chips( t );
   c->budget_ms = ( cfg->budget > 0 && cfg->budget <= 1 ? cfg->budget : 0.8 ) * ASP_TICK * 1000.0 / RATE;
@@ -241,16 +267,16 @@ AspCore *asp_core_open( AspStore *s, AspTank *t, const AspCoreCfg *cfg, char *er
   asp_fold( s, -1, load_cb, &ld );
   resume_moves( c );
   { /* the count only goes up, and only a take moves it. a run starts in the next empty iteration: the one after the newest take's
-       (not counting the generated 90000 series), 1 for a space with none. the store says so, not the loop file's header (a cache:
+       (not counting the generated 90000 series), 1 for a space with none. takes a killed run left without a row count too: their
+       files are still there for a5recover, and must not be recorded over. the store says so, not the loop file's header (a cache:
        it is lost when the loop is rebuilt, and an old run could have left it wrong). during the run the count moves at the top of a
        pass, only if a take was in any tick of the iteration that ended (newt) */
-    int64_t top = 0;
+    int64_t top = asp_top_left( s );
     for( int i = 0; i < c->nlt; i++ ) if( c->lt[i].iter < 90000 && c->lt[i].iter > top ) top = c->lt[i].iter;
     c->iter = (uint64_t)top + 1; c->newt = 0;
   }
   if( cfg->declared_latency > 0 )                       /* declared, not measured: play from the first tick */
     {
-    if( ! win_fits( c, cfg->declared_latency ) ) { if( err ) snprintf( err, errn, "the loop is too short for the declared latency" ); free( c ); return NULL; }
     c->latency = cfg->declared_latency; c->origin = 0; c->hush = c->latency / ASP_TICK + 5; c->phase = 1;
     logf_( c, "sync_declared", "{\"frames\":%lld}", (long long)c->latency );
     }
@@ -305,13 +331,21 @@ static int64_t *win_at( AspCore *c, int64_t F, int64_t *room, WChip **wc )
 static void mv_row( AspCore *c, Move *m );
 static void mv_gone( AspCore *c, Move *m );
 
+/* move i leaves the list in memory (its row in the store is left as it is) */
+static void mv_drop( AspCore *c, int i )
+  {
+  asp_job_free( c->mv[i].job );
+  free( c->mv[i].part );
+  memmove( c->mv + i, c->mv + i + 1, ( --c->nmv - i ) * sizeof *c->mv );
+  }
+
+/* move i is done */
 static void mv_finish( AspCore *c, int i )
   {
   Move *m = c->mv + i;
   if( ! m->bad && m->id > 0 && m->st[0] ) asp_take_set_state( c->store, m->id, m->st, "aspace", c->tick );   /* done: the take is now what the move made it */
   mv_gone( c, m );
-  asp_job_free( m->job );
-  memmove( c->mv + i, c->mv + i + 1, ( --c->nmv - i ) * sizeof *c->mv );
+  mv_drop( c, i );
   }
 
 /* chip a has gone to the tank: the moves that visited it have it written */
@@ -443,38 +477,94 @@ static void win_stamp( AspCore *c, int64_t P )
 
 static void mv_row( AspCore *c, Move *m )
   {
-  AspPlace f, g; int os, ns;
   m->row = 0;
   if( m->id <= 0 ) return;
-  asp_job_places( m->job, &f, &g, &os, &ns );
-  int64_t r = asp_move_add( c->store, m->id, (const int *)&f, (const int *)&g, os, ns, m->now || c->drain, m->st );
+  int64_t r = asp_move_add( c->store, m->id, (const int *)&m->from, (const int *)&m->to, m->osrc, m->nsrc, m->now || c->drain, m->st );
   if( r > 0 ) m->row = r; else logf_( c, "error", "{\"what\":\"move not listed\"}" );
   }
 static void mv_gone( AspCore *c, Move *m ) { if( m->row ) asp_move_done( c->store, m->row ); m->row = 0; }
 
-static Move *mv_add( AspCore *c, AspJob *j, int64_t id, const char *st )
+/* a new move, not begun; pos0: where its take starts, in frames */
+static Move *mv_add( AspCore *c, int64_t id, int64_t pos0, AspPlace from, int osrc, AspPlace to, int nsrc, const char *st )
   {
-  if( ! j ) { logf_( c, "error", "{\"what\":\"level move not made\"}" ); return NULL; }
   if( c->nmv == c->capmv ) { c->capmv = c->capmv ? 2 * c->capmv : 16; c->mv = realloc( c->mv, c->capmv * sizeof *c->mv ); }
   Move *m = c->mv + c->nmv++;
   memset( m, 0, sizeof *m );
-  m->job = j; m->id = id; m->now = c->mix_now;
+  m->id = id; m->now = c->mix_now;
+  m->from = from; m->to = to; m->osrc = osrc; m->nsrc = nsrc;
   snprintf( m->st, sizeof m->st, "%s", st );
-  m->fc = asp_job_first_chip( j, c->size );
+  m->fc = fmod_( pos0, c->size ) / ASP_TICK;
   return m;
+  }
+
+/* how many moves have their take's file open */
+static int mv_running( const AspCore *c )
+  {
+  int n = 0;
+
+  for( int i = 0; i < c->nmv; i++ ) if( c->mv[i].job ) n++;
+  return n;
+  }
+
+/* the move is to begin (or go on, if resumed): its take's file is opened. 1 if it may; 0 if not now, and it is tried again later */
+static int mv_open( AspCore *c, Move *m )
+  {
+  int running = mv_running( c );
+
+  if( m->job ) return 1;
+  if( c->tick < m->retry || ( running >= MV_OPEN && ! m->resumed ) ) return 0;
+  if( m->part ) m->job = asp_job_open( m->part, m->fc * ASP_TICK, 0, -1, m->from, m->osrc, m->to, m->nsrc );
+  else m->job = asp_job_take( c->store, m->id, 0, -1, m->from, m->osrc, m->to, m->nsrc );
+
+  if( ! m->job )
+    {
+    m->retry = c->tick + MV_RETRY;
+    if( c->drain && ! running ) m->fails++;
+    if( ! m->told ) logf_( c, "error", "{\"what\":\"the take of a move did not open: it waits\",\"take\":%lld}", (long long)m->id );
+    m->told = 1;
+    return 0;
+    }
+
+  if( m->part ) unlink( m->part );
+  if( m->resumed ) asp_job_replay( m->job, c->size, (uint32_t)m->k0, m->nw );
+  return 1;
+  }
+
+/* closing, nothing is running, and still the file will not open: the quit must end, so the move is left for the next run. it is
+   listed in the store, and the take's state stays what the loop holds */
+static void mv_give_up( AspCore *c )
+  {
+  for( int i = c->nmv - 1; i >= 0; i-- )
+    {
+    Move *m = c->mv + i;
+    if( m->fails < MV_FAILS ) continue;
+    if( ! m->row ) mv_row( c, m );
+    logf_( c, "error", "{\"what\":\"a move is left for the next run: its take does not open\",\"take\":%lld}", (long long)m->id );
+    mv_drop( c, i );
+    }
   }
 
 /* chip a, which is in the window, is visited by the move: its share goes into the chip */
 static void mv_visit( AspCore *c, Move *m, int64_t a, int64_t *cost )
   {
   WChip *w = win_get( c, a ); int64_t k = fmod_( a, c->chips ); int r = 0;
-  if( ! m->started ) { m->started = 1; m->k0 = k; m->n = m->nw = 0; if( ! m->row ) mv_row( c, m ); }   /* it begins now: from here it is listed until done */
+  if( ! m->started )                                       /* it begins now: from here it is listed until done */
+    {
+    if( ! m->resumed ) { m->k0 = k; m->n = m->nw = 0; }
+    m->started = 1;
+    if( ! m->row ) mv_row( c, m );
+    }
   if( ! w ) r = -1;
   else if( asp_job_wants( m->job, c->size, (uint32_t)k ) ) r = asp_job_chip( m->job, c->size, (uint32_t)k, w->mix, cost );
   if( m->nw == m->n ) m->vfirst = a;
   m->n++; m->nk = ( k + 1 ) % c->chips;
   if( r < 0 ) { logf_( c, "error", "{\"what\":\"level move failed\"}" ); m->bad = 1; }
-  if( r != 0 ) m->fin = 1;
+  if( r != 0 )
+    {
+    m->fin = 1;
+    asp_job_free( m->job );                                /* its file is not needed again */
+    m->job = NULL;
+    }
   }
 
 /* may this move that has not begun begin on chip a (k its number in the loop; acur the chip under the head)? a normal move begins on
@@ -483,6 +573,7 @@ static void mv_visit( AspCore *c, Move *m, int64_t a, int64_t *cost )
 static int mv_may_begin( const AspCore *c, const Move *m, int64_t a, int64_t k, int64_t acur, int64_t cost, int imm_run )
   {
   (void)cost;
+  if( m->resumed ) return k == m->nk;                        /* it had begun: it goes on where it was */
   if( now_ms() - c->t_tick >= c->budget_ms ) return 0;       /* a started move is never cut short; this only holds back those not yet begun */
   if( m->now || c->drain ) return a >= acur && ( c->drain || ! imm_run );
   return k == m->fc;
@@ -496,9 +587,10 @@ static void win_enter( AspCore *c, int64_t P )
   {
   if( ! c->win_on ) return;
   int64_t acur = chip_of( c, P + c->latency ), ahi = chip_of( c, P + c->latency + ASP_TICK - 1 ), cost = 0;   /* the chips the next output tick plays */
-  for( int i = c->nmv - 1; i >= 0; i-- )                                  /* a move with nothing to do */
+  mv_give_up( c );
+  for( int i = c->nmv - 1; i >= 0; i-- )                                  /* a move opened and found to have nothing (more) to do */
     {
-    int64_t left = c->mv[i].started ? 1 : asp_job_cells_left( c->mv[i].job, c->size );
+    int64_t left = c->mv[i].started || ! c->mv[i].job ? 1 : asp_job_cells_left( c->mv[i].job, c->size );
     if( left <= 0 ) { c->mv[i].bad = left < 0; mv_finish( c, i ); }
     }
   int imm_run = 0;
@@ -509,7 +601,8 @@ static void win_enter( AspCore *c, int64_t P )
     for( int i = 0; i < c->nmv; i++ )
       {
       Move *m = c->mv + i;
-      if( m->started || ! ( m->now || c->drain ) || ! mv_may_begin( c, m, acur, fmod_( acur, c->chips ), acur, cost, imm_run ) ) continue;
+      if( m->started || ! ( m->now || c->drain ) || ! mv_may_begin( c, m, acur, fmod_( acur, c->chips ), acur, cost, imm_run ) || ! mv_open( c, m ) ) continue;
+      if( asp_job_cells_left( m->job, c->size ) <= 0 ) continue;          /* nothing to do: it goes at the next tick */
       mv_visit( c, m, acur, &cost ); imm_run++;
       }
   while( c->v_enter <= ahi )
@@ -521,7 +614,8 @@ static void win_enter( AspCore *c, int64_t P )
         Move *m = c->mv + i;
         int imm = m->now || c->drain;
         if( m->fin || imm != pass ) continue;
-        if( m->started ? m->nk != k : ! mv_may_begin( c, m, a, k, acur, cost, imm_run ) ) continue;
+        if( m->started ? m->nk != k : ! mv_may_begin( c, m, a, k, acur, cost, imm_run ) || ! mv_open( c, m ) ) continue;
+        if( ! m->started && asp_job_cells_left( m->job, c->size ) <= 0 ) continue;
         if( ! m->started && imm ) imm_run++;
         mv_visit( c, m, a, &cost );
         }
@@ -547,24 +641,24 @@ static int queue_move( AspCore *c, LoopTake *t, AspPlace from, AspPlace to, int 
     {
     Move *m = c->mv + i;
     if( m->id != t->id ) continue;
-    if( ! m->started )                                   /* a move not begun can still be changed; (a new take's correction is listed already, and stays so) */
+    if( m->started || m->resumed ) break;
+    /* a move not begun can still be changed. a new take's correction is listed already: its row is changed with it */
+    m->to = g;
+    snprintf( m->st, sizeof m->st, "%s", st );
+    if( c->mix_now ) m->now = 1;
+    if( asp_place_eq( m->from, m->to ) && m->osrc == m->nsrc )     /* back where it came from: nothing is left to do */
       {
-      int r = asp_job_retarget( m->job, g );
-      if( r >= 0 )
-        {
-        if( c->mix_now ) m->now = 1;
-        if( r == 1 ) { asp_job_free( m->job ); memmove( c->mv + i, c->mv + i + 1, ( --c->nmv - i ) * sizeof *c->mv ); return 0; }
-        snprintf( m->st, sizeof m->st, "%s", st );
-        return 1;
-        }
+      mv_finish( c, i );
+      return 1;
       }
-    break;
+    if( m->row && asp_move_change( c->store, m->row, (const int *)&m->to, m->now, m->st ) )
+      logf_( c, "error", "{\"what\":\"move not changed in the list\",\"take\":%lld}", (long long)m->id );
+    return 1;
     }
   if( asp_place_eq( f, g ) ) return 0;
   int v = t->mono ? t->src : -1;                          /* a mono take is one channel of what is stored */
-  AspJob *j = asp_job_take( c->store, t->id, 0, -1, f, v, g, v );
-  mv_add( c, j, t->id, st );                               /* (logs it if the job was not made) */
-  return j != NULL;
+  mv_add( c, t->id, t->off * RATE, f, v, g, v, st );
+  return 1;
   }
 
 /* --- automix --- */
@@ -628,6 +722,10 @@ int64_t asp_core_gen_add( AspCore *c, int64_t *iter, const char *part, const cha
       {
       int used = 0;
       for( int i = 0; i < c->nlt; i++ ) if( c->lt[i].off == 0 && ( c->lt[i].iter == *iter || c->lt[i].iter == 90000 - *iter ) ) used = 1;
+      AspTake at = { .iter = *iter };                      /* a file a killed run left there, with no row yet, is somebody's too */
+      char there[1200];
+      snprintf( at.artist, sizeof at.artist, "%s", asp_artist( c->store ) );
+      if( ! used && ! asp_take_path( c->store, &at, there, sizeof there ) && ! access( there, F_OK ) ) used = 1;
       if( ! used ) break;
       }
   LoopTake lt; memset( &lt, 0, sizeof lt );
@@ -915,9 +1013,15 @@ static void take_end_( AspCore *c, const int32_t *last )
   int is_quiet = c->cfg.minpeak < 0 && pkdb < c->cfg.minpeak;
   if( ! bad && ( is_bump || is_quiet ) )
     {
-    if( c->t_feed )                                          /* it was fed into the loop as it came: take it out again (the job keeps the file open) */
-      mv_add( c, asp_job_open( c->part, c->t_sec * RATE, 0, -1, c->t_fix >= 0 ? (AspPlace){ c->cfg.mono_lev, c->cfg.mono_lev, 0 } : (AspPlace){ 0, 0, 0 }, c->t_fix, ASP_PLACE_OFF, -1 ), -1, "" );
-    unlink( c->part );
+    if( c->t_feed )                                          /* it was fed into the loop as it came: take it out again (the open file outlives its name) */
+      {
+      AspPlace fed = c->t_fix >= 0 ? (AspPlace){ c->cfg.mono_lev, c->cfg.mono_lev, 0 } : (AspPlace){ 0, 0, 0 };
+      Move *m = mv_add( c, -1, c->t_sec * RATE, fed, c->t_fix, (AspPlace)ASP_PLACE_OFF, -1, "" );
+      m->job = asp_job_open( c->part, c->t_sec * RATE, 0, -1, m->from, m->osrc, m->to, m->nsrc );
+      if( ! m->job ) m->part = strdup( c->part );            /* no file to be had just now: it is kept until there is */
+      if( m->job ) unlink( c->part );
+      }
+    else unlink( c->part );
     logf_( c, "discarded", "{\"iter\":%lld,\"off\":%lld,\"len\":%lld,\"share\":%.3f,\"why\":\"%s\",\"peak_db\":[%.1f,%.1f]}",
            (long long)c->t_iter, (long long)c->t_off, (long long)c->t_frames, share, is_bump ? "bump" : "quiet", level_db( h.peak[0] ), level_db( h.peak[1] ) );
     c->gone = c->tick;
@@ -959,8 +1063,9 @@ static void take_end_( AspCore *c, const int32_t *last )
     int osrc = c->t_fix >= 0 ? c->t_fix : -1, nsrc = mono ? src : -1;
     if( osrc != nsrc || fin.l != live.l || fin.r != live.r || fin.flip != live.flip )
       {
-      Move *m = mv_add( c, asp_job_take( c->store, tk.id, 0, -1, live, osrc, fin, nsrc ), tk.id, st );
-      if( m ) { mv_row( c, m ); held = 1; }                  /* it is in the tank already (live), so it is listed now, not when it starts */
+      Move *m = mv_add( c, tk.id, c->t_off * RATE, live, osrc, fin, nsrc, st );
+      mv_row( c, m );
+      held = 1;                                              /* it is in the tank already (live), so it is listed now, not when it starts */
       }
     }
   if( ! held ) asp_take_set_state( c->store, tk.id, st, "aspace", c->tick );
@@ -1135,8 +1240,22 @@ static double rms_db( const int32_t *p, int ch )
   return s > 0 ? 10 * log10( s / ASP_TICK / 4.611686018427388e18 ) : -200;
   }
 
+/* draining before the round trip is known (or while it is hunted again): moves are only done in play, and nobody is listening any more,
+   so the hunt is over. play goes on from the top of the loop at the last round trip known, and nothing is recorded */
+static void drain_play( AspCore *c )
+  {
+  win_flush( c );
+  c->phase = 1;
+  c->origin = c->tick;
+  c->live = 0;
+  c->have_prev = 0;
+  c->hush = INT64_MAX;
+  logf_( c, "sync_dropped", "{\"moves\":%d}", c->nmv );
+  }
+
 int asp_core_tick( AspCore *c, const int32_t *in, int32_t *out )
   {
+  if( c->phase == 0 && c->drain && c->nmv ) drain_play( c );
   if( c->phase == 0 ) sync_tick( c, in, out );
   else play_tick( c, in, out );
   for( int ch = 0; ch < 2; ch++ ) { c->m_in[ch] = rms_db( in, ch ); c->m_out[ch] = rms_db( out, ch ); }
@@ -1230,8 +1349,8 @@ int asp_core_close( AspCore *c )
   {
   if( c->enc ) take_end( c, NULL );
   win_flush( c );                                                    /* what the head has entered goes to the tank; moves that finish are done */
-  for( int i = 0; i < c->nmv; i++ ) asp_job_free( c->mv[i].job );   /* the store's list of moves says where they were: the next open goes on */
   if( c->nmv ) logf_( c, "moves_left", "{\"n\":%d}", c->nmv );
+  while( c->nmv ) mv_drop( c, c->nmv - 1 );                          /* the store's list of moves says where they were: the next open goes on */
   logf_( c, "core_close", "{}" );
   asp_gate_free( c->gate );
   asp_sync_free( c->sync );

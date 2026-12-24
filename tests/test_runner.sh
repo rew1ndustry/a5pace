@@ -102,8 +102,9 @@ $c3 SAFE > /dev/null; $c3 REVERT 3 > /dev/null; $c3 LIVE > /dev/null
 $c3 AUTOMIX KEEP > /dev/null
 chk "the line says keep" "$c3 LINE | grep -q 'automix keep'"
 before=$($c3 STATE | sed 's/.*"loop_takes":\([0-9]*\).*/\1/')
+had=$($c3 TAKES | wc -l)
 $c3 SIM BURST 2 0.1 5 > /dev/null
-wait_for "$c3 TAKES | grep -q '\"status\":\"off\"'"
+wait_for "[ \$($c3 TAKES | wc -l) -gt $had ]"           # one more take than before (an older one may well be off already)
 wait_for "$c3 STATE | grep -q '\"take_open\":0'"
 chk "a kept take is stored but not in the loop" "$c3 TAKES | grep -q '\"status\":\"off\"' && [ $($c3 STATE | sed 's/.*\"loop_takes\":\([0-9]*\).*/\1/') = $before ]"
 chk "and the history says so" "$c3 HISTORY | head -1 | grep -q 'kept (not in the loop)'"

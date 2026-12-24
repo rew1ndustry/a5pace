@@ -28,3 +28,13 @@ The moves rule and chip model (nut, firm), and the project status notes as they 
 
 ## a5web (merged to main 2026-11-11)
 - Browser shell: `a5web DIR` (C, `src/a5web.c`, page in `web/`, docs in `docs/A5WEB.md`, test `tests/test_web.sh`). Starts the space via a5start if needed, `--quiet`, `--no-start`. Map on a canvas, keys as a5hell, mixing language parsed by `a5mixer.c` in a5web (the page has no grammar). Writes are a closed POST list behind an Origin check. No Python. Not done: `x` export, `f` profile, a Firefox look at live data (only Chrome headless was seen), restart of a dead space after launch.
+
+## Moves: what the faults of December 2026 settled
+
+- A move opens its take's file when it begins and closes it after its last chip. At most 64 are open at once (`MV_OPEN` in `aspcore.c`); the rest wait their turn, so a big wipe takes more than one pass. A move resumed after a kill is never held back.
+- A file that will not open is tried again. The take's state is not changed until its move is done, so the store always says what the loop holds.
+- While draining, a move whose file still will not open when nothing else is running is left in the `moves` table for the next run, and logged. This is the one case where a move that never began is listed.
+- A listed move that is changed before it begins (a new take's correction, then a gain change) has its row changed with it.
+- Draining during a sync hunt ends the hunt: the loop runs on from its top at the last known round trip, nothing is recorded, and the moves finish.
+- `a5rebuild` and `a5recover` finish the listed moves when they make the loop anew: each take gets the state its move was bringing, and the list is emptied.
+- Tests: `tests/test_faults.c`, and the "reused" case in `tests/test_recover.sh`.
