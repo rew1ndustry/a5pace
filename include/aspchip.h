@@ -28,22 +28,23 @@
 #include <stdint.h>
 #include <stddef.h>
 
-#define ASP_CHIP_HEAD    128
+#define ASP_CHIP_HEAD 128
 #define ASP_CHIP_VERSION 1
-#define ASP_CHIP_FCLIP   1u
-#define ASP_CHIP_FSTALE  2u      /* the frames were changed by a random put; their dcrc is not current until the next stream write */
+#define ASP_CHIP_FCLIP 1u
+/* the frames were changed by a random put; their dcrc is not current until the next stream write */
+#define ASP_CHIP_FSTALE 2u
 
-typedef union
-  {
+  typedef union {
   struct
     {
     unsigned char magic[8];
     uint64_t iter, pass, seq, peak;
-    int32_t  out_shift;
+    int32_t out_shift;
     uint32_t flags, index, chips, frames, rate;
     unsigned char session[32];
     uint32_t dcrc, hcrc;
     } f;
+
   unsigned char pad[ASP_CHIP_HEAD];
   } AspChipHead;
 
@@ -58,5 +59,5 @@ void asp_chip_pack( const AspChipHead *h, unsigned char out[ASP_CHIP_HEAD] );
 
 /* 128 bytes -> head. 0 if good; -1 not a chip (magic), -2 a structure version this code does not know, -3 bad hcrc.
    *version, if given, gets the version nibble whenever the magic matched */
-int  asp_chip_unpack( const unsigned char in[ASP_CHIP_HEAD], AspChipHead *h, int *version );
+int asp_chip_unpack( const unsigned char in[ASP_CHIP_HEAD], AspChipHead *h, int *version );
 #endif

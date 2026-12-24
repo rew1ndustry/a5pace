@@ -10,18 +10,19 @@
 #include <stdint.h>
 
 #define ASP_HDR_SIZE 160
-#define ASP_ARTIST   16
+#define ASP_ARTIST 16
 
 typedef struct
   {
-  char     codec[5];
-  int      channels, input, rate, bits;        /* input: how the card was told to be heard: 0 whatever comes, 1 left, 2 right, 3 both */
-  int      finished, damaged, ident;           /* ident: the first two channels were equal throughout */
+  char codec[5];
+  /* input: how the card was told to be heard: 0 whatever comes, 1 left, 2 right, 3 both */
+  int channels, input, rate, bits;
+  int finished, damaged, ident; /* ident: the first two channels were equal throughout */
   uint64_t frames;
   unsigned char artist[ASP_ARTIST];
-  uint32_t peak[8];                            /* largest |sample| per channel */
-  uint32_t clips[8];                           /* samples at or beyond the clip level */
-  uint32_t active[8];                          /* ticks the gate heard the channel */
+  uint32_t peak[8]; /* largest |sample| per channel */
+  uint32_t clips[8]; /* samples at or beyond the clip level */
+  uint32_t active[8]; /* ticks the gate heard the channel */
   } AspHdr;
 
 /* the one channel a take is to be heard from, or -1 for all as stored. input told: that channel (or both). otherwise,
@@ -30,27 +31,56 @@ typedef struct
 int asp_hdr_mono( const AspHdr *h, int detect );
 
 typedef struct AspTakeW AspTakeW;
+
+// begin a take file; NULL on failure
 AspTakeW *asp_tw_open( const char *path, const unsigned char artist[ASP_ARTIST], int channels, int rate, int input );
-int  asp_tw_put( AspTakeW *w, const int32_t *pcm, unsigned frames );    /* interleaved; 0 ok */
-void asp_tw_active( AspTakeW *w, unsigned mask );                       /* this tick, these channels (bit n) were heard */
-int  asp_tw_close( AspTakeW *w, int damaged, AspHdr *out );             /* ends the codec, patches the header; 0 ok. not synced: see asp_take_adopt */
-void asp_tw_abort( AspTakeW *w );                                       /* closes the file as it stands, header unfinished */
+
+// interleaved; 0 ok
+int asp_tw_put( AspTakeW *w, const int32_t *pcm, unsigned frames );
+
+// this tick, these channels (bit n) were heard
+void asp_tw_active( AspTakeW *w, unsigned mask );
+
+// ends the codec, patches the header; 0 ok. not synced: see asp_take_adopt
+int asp_tw_close( AspTakeW *w, int damaged, AspHdr *out );
+
+// closes the file as it stands, header unfinished
+void asp_tw_abort( AspTakeW *w );
 
 typedef struct AspTakeR AspTakeR;
-AspTakeR *asp_tr_open( const char *path );                              /* NULL: not a take, or written with another codec */
+
+// NULL: not a take, or written with another codec
+AspTakeR *asp_tr_open( const char *path );
+
+// the header of an open take
 const AspHdr *asp_tr_hdr( const AspTakeR *r );
-int  asp_tr_get( AspTakeR *r, int32_t *pcm, unsigned max );             /* frames as stored; 0 at the end; -1 failed */
-int  asp_tr_errors( const AspTakeR *r );
+
+// frames as stored; 0 at the end; -1 failed
+int asp_tr_get( AspTakeR *r, int32_t *pcm, unsigned max );
+
+// damaged blocks met so far
+int asp_tr_errors( const AspTakeR *r );
+
 /* the codec's offsets (codec.h) counted from the end of the file header: where the next tick starts, asked between ticks (-1 if it
    cannot be told); and going there, backward or forward, to go on decoding from it. a tick put whole is one block. */
 int64_t asp_tr_tell( AspTakeR *r );
-int  asp_tr_seek( AspTakeR *r, int64_t pos );
+
+// go to an offset asp_tr_tell gave
+int asp_tr_seek( AspTakeR *r, int64_t pos );
+
+// close a take being read
 void asp_tr_close( AspTakeR *r );
 
 /* a take through a view: src -1 gives the channels as stored, src n gives channel n alone. cb gets blocks; non zero aborts.
    -1 if the file is not a take, a block was damaged, or a finished take has not the frames its header says */
-typedef int (*AspTakeFrames)( const int32_t *pcm, unsigned frames, int channels, void *user );
+typedef int ( *AspTakeFrames )( const int32_t *pcm, unsigned frames, int channels, void *user );
+
+// give cb every frame of a take
 int asp_take_frames( const char *path, int src, AspTakeFrames cb, void *user );
-int asp_take_load( const char *path, int src, int32_t **pcm, int64_t *frames, int *channels );   /* all of it, in memory */
+
+// all of it, in memory
+int asp_take_load( const char *path, int src, int32_t **pcm, int64_t *frames, int *channels );
+
+// just the header of a take file; 0 ok
 int asp_take_header( const char *path, AspHdr *h );
 #endif

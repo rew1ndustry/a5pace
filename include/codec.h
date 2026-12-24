@@ -17,32 +17,48 @@
 #define ASP_CODEC_MAXCH 8
 
 /* bytes out. samples: pcm frames in these bytes, 0 for header. frame: the codec's block number. non zero return aborts */
-typedef int (*AspSink)( const unsigned char *bytes, size_t n, unsigned samples, uint32_t frame, void *user );
+typedef int ( *AspSink )( const unsigned char *bytes, size_t n, unsigned samples, uint32_t frame, void *user );
+
 /* bytes in. fill up to *n bytes and set *n to what was given; 0 given is the end of the stream. non zero return is an error */
-typedef int (*AspSource)( unsigned char *bytes, size_t *n, void *user );
+typedef int ( *AspSource )( unsigned char *bytes, size_t *n, void *user );
 
 typedef struct AspEnc AspEnc;
 typedef struct AspDec AspDec;
 
-const char *asp_codec_name( void );                 /* "flac", "raw": four letters at most, stored in the take header */
-int         asp_codec_detects( void );              /* 1 if a damaged block is noticed (flac: crc), 0 if it cannot be (raw) */
+// "flac", "raw": four letters at most, stored in the take header
+const char *asp_codec_name( void );
+
+// 1 if a damaged block is noticed (flac: crc), 0 if it cannot be (raw)
+int asp_codec_detects( void );
 
 /* block: pcm frames per block. verify: check each block by decoding it again (slower; for storage, not the wire) */
 AspEnc *asp_enc_new( int channels, int rate, int block, int verify, AspSink sink, void *user );
-int     asp_enc_put( AspEnc *e, const int32_t *pcm, unsigned frames );    /* 0 ok */
-int     asp_enc_end( AspEnc *e );                                         /* flush, free; 0 ok, -1 if anything failed (verify too) */
 
+// 0 ok
+int asp_enc_put( AspEnc *e, const int32_t *pcm, unsigned frames );
+
+// flush, free; 0 ok, -1 if anything failed (verify too)
+int asp_enc_end( AspEnc *e );
+
+// make a decoder that reads from the source
 AspDec *asp_dec_new( int channels, AspSource source, void *user );
+
 /* up to max frames of the current block into pcm; 0 at the end of the stream; -1 if the source or the stream failed.
    a block is handed out over as many calls as max needs. */
-int     asp_dec_get( AspDec *d, int32_t *pcm, unsigned max );
+int asp_dec_get( AspDec *d, int32_t *pcm, unsigned max );
+
 /* where in the stream (bytes since the decoder was made, header included) the next block starts: asked between blocks, never
    in the middle of one (-1 then, or if it cannot be told). the first ask reads the stream's own header, so the source must still
    be where the decoder left it. a tick put whole is a block, so these are tick offsets. */
 int64_t asp_dec_tell( AspDec *d );
+
 /* the source has been moved to byte pos of the stream, a position asp_dec_tell gave: what the decoder held is forgotten and it
    goes on from there, in any direction. 0 ok */
-int     asp_dec_moved( AspDec *d, int64_t pos );
-int     asp_dec_errors( const AspDec *d );                 /* damaged blocks met so far */
-void    asp_dec_free( AspDec *d );
+int asp_dec_moved( AspDec *d, int64_t pos );
+
+// damaged blocks met so far
+int asp_dec_errors( const AspDec *d );
+
+// free a decoder
+void asp_dec_free( AspDec *d );
 #endif

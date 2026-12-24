@@ -10,15 +10,32 @@
 typedef struct AspKeeper AspKeeper;
 /* db: the session database to checkpoint every period_ms (NULL: none). NULL if the thread cannot start */
 AspKeeper *asp_keeper_start( const char *db, int period_ms );
-void asp_keeper_settle( AspKeeper *k, int64_t tag, const char *path );        /* queued; returns at once */
-void asp_keeper_place( AspKeeper *k, int64_t tag, const char *from, const char *to );   /* make the folders, rename from to to, then settle it */
-int  asp_keeper_done( AspKeeper *k, int64_t *tags, int max );                 /* tags made durable since last asked; never blocks */
+
+// queued; returns at once
+void asp_keeper_settle( AspKeeper *k, int64_t tag, const char *path );
+
+// make the folders, rename from to to, then settle it
+void asp_keeper_place( AspKeeper *k, int64_t tag, const char *from, const char *to );
+
+// tags made durable since last asked; never blocks
+int asp_keeper_done( AspKeeper *k, int64_t *tags, int max );
+
 /* a file made ahead of time (empty, in a folder made if need be): making one on a card can wait behind a sync, so the loop is
    given one already made. spare_get pops one that is ready, 0 if none yet */
 void asp_keeper_spare( AspKeeper *k, const char *path );
-int  asp_keeper_spare_get( AspKeeper *k, char *path, size_t n );
-int  asp_keeper_checkpoints( AspKeeper *k );
-void asp_keeper_stop( AspKeeper *k );                                         /* finish the queue, join; asp_keeper_done still answers */
+
+// take a spare file that is ready, 0 if none yet
+int asp_keeper_spare_get( AspKeeper *k, char *path, size_t n );
+
+// how many checkpoints have been made
+int asp_keeper_checkpoints( AspKeeper *k );
+
+// finish the queue, join; asp_keeper_done still answers
+void asp_keeper_stop( AspKeeper *k );
+
+// free a stopped keeper
 void asp_keeper_free( AspKeeper *k );
-void asp_settle_now( const char *path );                                      /* the same work, here, waiting */
+
+// the same work, here, waiting
+void asp_settle_now( const char *path );
 #endif
