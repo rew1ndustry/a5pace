@@ -77,15 +77,14 @@ int asp_take_peak( AspStore *s, int64_t id, int src, int64_t *peak )
 
 /* --- jobs --- */
 
-/* a job reads its take as a stream, a block at a time, and never holds more than one block: a take may be hours long.
-   it visits the take's frames in order; frame f lies at tank position pos0 + f (the tank wraps). a take longer than
-   the loop therefore reaches each position more than once, a loop-length apart, and a change of level arrives at
-   those a revolution at a time rather than all at once: the sum is the same, exactly. */
+/* a job reads its take as a stream, a block at a time, and never holds more than a chip's worth: a take may be hours
+   long. frame f of the take lies at tank position pos0 + f (the tank wraps). a take longer than the loop therefore
+   reaches each position more than once, a loop-length apart, and a change of level arrives at those a revolution at a
+   time rather than all at once: the sum is the same, exactly. */
 struct AspJob
   {
   AspTakeR *r;
-  int64_t pos0, lo, hi, cursor; /* cursor: the next frame of the take to move (lo .. hi) */
-  int64_t base, have, at; /* frame index of the block's first frame; frames in it; how many are used */
+  int64_t pos0, lo, hi; /* where frame 0 lies in the loop; the frames of the take to move (lo .. hi) */
   int32_t *buf; /* the block, as stored */
   /* the stream offset of each tick met so far, stacked as the take is streamed: tick k starts at offs[k] */
   int64_t *offs;
@@ -93,7 +92,7 @@ struct AspJob
   int ch; /* channels as stored */
   int osrc, nsrc; /* a side that is one channel of a take stored with more: which, or -1 for all as they are */
   AspPlace from, to;
-  /* the chip path (asp_job_chip): the job is a set of cells, a cell being what one lap of the take puts on one chip */
+  /* the job is a set of cells, a cell being what one lap of the take puts on one chip */
   /* loop frames (0 until the first chip call); frame index of the block the decoder gives next; cells not done;
      frames decoded so far */
   int64_t loop, spos, cells_left, decoded;
@@ -132,7 +131,6 @@ AspJob *asp_job_open( const char *path, int64_t pos0, int64_t lo, int64_t hi, As
   j->pos0 = pos0;
   j->lo = lo < 0 ? 0 : lo;
   j->hi = hi < 0 || hi > (int64_t)h->frames ? (int64_t)h->frames : hi;
-  j->cursor = j->lo;
   j->from = from;
   j->to = to;
   j->osrc = osrc;
@@ -251,12 +249,6 @@ static inline void contrib( const int32_t *p, int ch, int src, AspPlace pl, int 
   m[1] += sign * asp_level( s1, pl.r );
   }
 
-// the next frame of the take to be moved
-int64_t asp_job_cursor( const AspJob *j )
-  {
-  return j->cursor;
-  }
-
 // the job's two placements and source channels
 void asp_job_places( const AspJob *j, AspPlace *from, AspPlace *to, int *from_src, int *to_src )
   {
@@ -266,118 +258,7 @@ void asp_job_places( const AspJob *j, AspPlace *from, AspPlace *to, int *from_sr
   *to_src = j->nsrc;
   }
 
-// change where a job not yet begun is going: 1 if it now has nothing to do, -1 if begun
-int asp_job_retarget( AspJob *j, AspPlace to )
-  {
-  if( j->cursor > j->lo )
-    return -1;
-  j->to = to;
-  return asp_place_eq( j->from, j->to ) && j->osrc == j->nsrc ? 1 : 0;
-  }
-
-/* move up to budget frames (decoding the ones below lo counts), not past frame lo + limit of the take (limit < 0: no limit).
-   1 done, 0 more to do, -1 failed */
-int asp_job_step_to( AspJob *j, AspTank *t, int64_t budget, int64_t limit )
-  {
-  int64_t end = j->hi;
-  if( limit >= 0 && j->lo + limit < end )
-    end = j->lo + limit;
-
-  while( j->cursor < j->hi && budget > 0 )
-    {
-
-    if( j->at == j->have ) /* the block is used up: the next */
-      {
-      if( j->cursor >= end )
-        break;
-      if( ( j->base + j->have ) / ASP_TICK == j->noff ) /* a tick not met before: where it starts, to come back to */
-        {
-        int64_t at = asp_tr_tell( j->r );
-        if( at >= 0 )
-          {
-          if( j->noff == j->capoff )
-            {
-            int64_t *o = realloc( j->offs, (size_t)( j->capoff ? 2 * j->capoff : 256 ) * sizeof *o );
-            if( ! o )
-              return -1;
-            j->offs = o;
-            j->capoff = j->capoff ? 2 * j->capoff : 256;
-            }
-          j->offs[j->noff++] = at;
-          }
-        }
-      int n = asp_tr_get( j->r, j->buf, ASP_TICK );
-      if( n < 0 )
-        return -1;
-      if( n == 0 )
-        return -1; /* it ended before the frames its header counts */
-      j->base += j->have;
-      j->have = n;
-      j->at = 0;
-      }
-
-    int64_t f = j->base + j->at, k = j->have - j->at;
-    if( f < j->lo )
-      {
-      if( k > j->lo - f )
-        k = j->lo - f;
-      j->at += k;
-      budget -= k;
-      continue;
-      } /* before the part asked for */
-    if( f >= end )
-      break;
-    if( k > end - f )
-      k = end - f;
-    if( k > budget )
-      k = budget;
-
-    int64_t mix[2 * ASP_TICK];
-    if( asp_tank_get( t, j->pos0 + f, k, mix ) )
-      return -1;
-
-    for( int64_t i = 0; i < k; i++ )
-      {
-      const int32_t *p = j->buf + ( j->at + i ) * j->ch;
-      contrib( p, j->ch, j->osrc, j->from, -1, mix + 2 * i );
-      contrib( p, j->ch, j->nsrc, j->to, 1, mix + 2 * i );
-      }
-
-    if( asp_tank_put( t, j->pos0 + f, k, mix ) )
-      return -1;
-    j->at += k;
-    j->cursor = f + k;
-    budget -= k;
-    }
-
-  if( j->cursor < j->hi )
-    return 0;
-  return asp_tr_errors( j->r ) ? -1 : 1; /* a damaged block is a failed move */
-  }
-
-/* go on from the start of tick k of the take, from the stacked offset, with no decoding of what lies before. 1 if the job has not
-   streamed that far yet (go on forward: it stacks as it goes), -1 if the tick is before the part it was asked for or after the end */
-int asp_job_goto( AspJob *j, int64_t k )
-  {
-  if( k < 0 || k * ASP_TICK < j->lo || k * ASP_TICK >= j->hi )
-    return -1;
-  if( k >= j->noff )
-    return 1;
-  if( asp_tr_seek( j->r, j->offs[k] ) )
-    return -1;
-  j->base = k * ASP_TICK;
-  j->have = j->at = 0;
-  j->cursor = k * ASP_TICK;
-  return 0;
-  }
-
-// move up to budget frames of the job
-int asp_job_step( AspJob *j, AspTank *t, int64_t budget )
-  {
-  return asp_job_step_to( j, t, budget, -1 );
-  }
-
-/* --- the chip path ---
+/* --- a job, chip by chip ---
    chip k of a loop of `loop` frames holds positions [k * TICK, k * TICK + cf), cf = TICK, or what is left for the last. frame f of the
    take lies at loop position pos0 + f. relative to the part asked for (frame lo is rel 0, span = hi - lo frames), the first frame of
    chip k comes round at rel r, r + loop, r + 2 loop ...; a cell is chip k's cf frames at one of those, cut to [0, span). if r + cf > loop
@@ -581,31 +462,74 @@ uint32_t asp_job_first_chip( AspJob *j, int64_t loop )
   return chip_init( j, loop ) ? 0 : (uint32_t)( ( ( ( j->pos0 + j->lo ) % loop + loop ) % loop ) / ASP_TICK );
   }
 
+/* do one chip of a closed tank: every begun job that has a cell there takes it, and the chip is written back whole.
+   a chip no job wants is left alone, unless must says to write it anyway */
+static int walk_chip( AspTank *t, AspJob **jobs, const char *begun, int n, uint32_t k, uint64_t seq, int must )
+  {
+  int64_t mix[2 * ASP_TICK], loop = asp_tank_frames( t );
+  AspChipHead h;
+  int wanted = must;
+
+  for( int i = 0; i < n && ! wanted; i++ )
+    wanted = begun[i] && asp_job_wants( jobs[i], loop, k );
+  if( ! wanted )
+    return 0;
+
+  if( asp_tank_chip_read( t, k, &h, mix ) )
+    return -1;
+
+  for( int i = 0; i < n; i++ )
+    if( begun[i] && asp_job_wants( jobs[i], loop, k ) && asp_job_chip( jobs[i], loop, k, mix, NULL ) < 0 )
+      return -1;
+
+  h.f.seq = seq;
+  return asp_tank_chip_write( t, k, &h, mix );
+  }
+
+/* run jobs to the end on a tank nobody is playing. all of them are done in one walk of the chips; each begins at the chip
+   its take starts on, so its file is read forward, and the walk goes round again only for what is left: takes that wrap,
+   or are longer than the loop */
+int asp_jobs_run( AspTank *t, AspJob **jobs, int n, uint64_t seq )
+  {
+  int64_t loop = asp_tank_frames( t ), left = 0;
+  uint32_t chips = asp_tank_chips( t );
+  char *begun = calloc( (size_t)n + 1, 1 );
+  int rc = begun ? 0 : -1, first = 1;
+
+  while( ! rc && ( first || left ) )
+    {
+    for( uint32_t k = 0; ! rc && k < chips; k++ )
+      {
+      for( int i = 0; i < n; i++ )
+        if( asp_job_first_chip( jobs[i], loop ) == k )
+          begun[i] = 1;
+      rc = walk_chip( t, jobs, begun, n, k, seq, first );
+      }
+
+    first = 0;
+    left = 0;
+    for( int i = 0; ! rc && i < n; i++ )
+      {
+      int64_t cells = asp_job_cells_left( jobs[i], loop );
+      if( cells < 0 )
+        rc = -1;
+      left += cells;
+      }
+    }
+
+  free( begun );
+  return rc ? -1 : 0;
+  }
+
 // move a take of the store from one placement to another, all at once
 int asp_move_take( AspTank *t, AspStore *s, int64_t id, int src, int64_t lo, int64_t hi, AspPlace from, AspPlace to )
   {
   AspJob *j = asp_job_take( s, id, lo, hi, from, src, to, src );
   if( ! j )
     return -1;
-  int rc = asp_job_step( j, t, INT64_MAX );
+  int rc = asp_jobs_run( t, &j, 1, (uint64_t)asp_log_last( s ) );
   asp_job_free( j );
-  return rc < 0 ? -1 : 0;
-  }
-
-// move a take from one pair of levels to another
-int asp_apply_take( AspTank *t, AspStore *s, int64_t id, int64_t lo, int64_t hi, int ol, int orr, int nl, int nr )
-  {
-  return asp_move_take( t, s, id, -1, lo, hi, ( AspPlace ){ ol, orr, 0 }, ( AspPlace ){ nl, nr, 0 } );
-  }
-
-// zero the whole tank and its peak
-int asp_tank_clear( AspTank *t )
-  {
-  int64_t z[ASP_TICK * 2] = { 0 }, n = asp_tank_frames( t ), pos = 0;
-  for( ; n > 0; n -= ASP_TICK, pos += ASP_TICK )
-    if( asp_tank_put( t, pos, n < ASP_TICK ? n : ASP_TICK, z ) )
-      return -1;
-  return asp_tank_set_head( t, asp_tank_iter( t ), 0 );
+  return rc;
   }
 
 // a level as written in a state: a number, or off
@@ -702,10 +626,27 @@ static void collect( int64_t id, const char *json, void *u )
   l->n++;
   }
 
+#define REBUILD_JOBS 32 /* takes put back in one walk of the loop: each holds a file open */
+
+// run the jobs gathered so far, and free them; rc is passed on if it already says something failed
+static int run_batch( AspTank *t, AspJob **jobs, int *n, uint64_t seq, int rc )
+  {
+  if( ! rc && *n )
+    rc = asp_jobs_run( t, jobs, *n, seq );
+  for( int i = 0; i < *n; i++ )
+    asp_job_free( jobs[i] );
+  *n = 0;
+  return rc;
+  }
+
 // clear a closed tank and put back every take as the log had it at upto
 int asp_rebuild( AspTank *t, AspStore *s, int64_t upto )
   {
   List l = { 0 };
+  AspJob *jobs[REBUILD_JOBS];
+  int n = 0;
+  uint64_t seq = (uint64_t)( upto < 0 ? asp_log_last( s ) : upto );
+
   int rc = asp_fold( s, upto, collect, &l );
   if( ! rc )
     rc = asp_tank_clear( t );
@@ -713,16 +654,23 @@ int asp_rebuild( AspTank *t, AspStore *s, int64_t upto )
   for( int i = 0; ! rc && i < l.n; i++ )
     {
     AspTakeState *st = &l.e[i].st;
+    AspTake k;
+
     if( l.e[i].id == 0 || ! strcmp( st->status, "off" ) )
       continue; /* take 0 holds settings, not a take; or not in the loop */
-      {
-      AspTake k;
-      if( asp_take_get( s, l.e[i].id, &k ) )
-        continue;
-      } /* a state with no take: one a dead run never got to store (see a5recover) */
-    rc = asp_move_take( t, s, l.e[i].id, st->mono ? st->src : -1, st->gone, -1, ASP_PLACE_OFF,
-                        ( AspPlace ){ st->l, st->r, st->flip, st->gsh, st->pan, st->mixed } );
+    if( asp_take_get( s, l.e[i].id, &k ) )
+      continue; /* a state with no take: one a dead run never got to store (see a5recover) */
+
+    int src = st->mono ? st->src : -1;
+    AspPlace to = { st->l, st->r, st->flip, st->gsh, st->pan, st->mixed };
+    jobs[n] = asp_job_take( s, l.e[i].id, st->gone, -1, ASP_PLACE_OFF, src, to, src );
+    if( ! jobs[n] )
+      rc = -1;
+    else if( ++n == REBUILD_JOBS )
+      rc = run_batch( t, jobs, &n, seq, rc );
     }
+
+  rc = run_batch( t, jobs, &n, seq, rc );
   free( l.e );
   return rc;
   }

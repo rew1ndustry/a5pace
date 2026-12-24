@@ -9,6 +9,7 @@
 #include <string.h>
 #include <unistd.h>
 #include "aspcore.h"
+#include "aspengine.h"
 #include "simedge.h"
 
 #define LOOP 300017
@@ -17,6 +18,9 @@
 
 #define TANK_SUM 0x0a45684baa4ea7e7ULL
 #define OUT_SUM 0xcf2fba14a8211035ULL
+
+/* the same store's loop made anew by asp_rebuild: the moves of a closed tank must not change it either */
+#define REBUILT_SUM 0x0a45684baa4ea7e7ULL
 
 /* fnv-1a over the values, low byte first whatever the machine */
 static uint64_t sum64( uint64_t h, int64_t v )
@@ -114,6 +118,20 @@ int main( int argc, char **argv )
 
   asp_core_close( c );
   asp_tank_close( t );
+
+  /* the loop once more, from the store alone */
+  uint64_t rebuilt = 14695981039346656037ULL;
+  snprintf( p, sizeof p, "%s/rebuilt.d64", dir );
+  t = asp_tank_create( p, LOOP, 48000, e, sizeof e );
+  if( ! t || asp_rebuild( t, s, -1 ) || asp_tank_get( t, 0, LOOP, mix ) )
+    {
+    printf( "FAIL the loop could not be rebuilt\n" );
+    return 1;
+    }
+
+  for( int64_t i = 0; i < 2 * LOOP; i++ )
+    rebuilt = sum64( rebuilt, mix[i] );
+  asp_tank_close( t );
   asp_close( s );
   free( sim.outs );
   snprintf( cmd, sizeof cmd, "rm -rf %s", dir );
@@ -122,8 +140,8 @@ int main( int argc, char **argv )
 
   if( argc > 1 && ! strcmp( argv[1], "--print" ) )
     {
-    printf( "tank 0x%016llx out 0x%016llx takes %d moves left %d\n", (unsigned long long)tank, (unsigned long long)out,
-            takes, left );
+    printf( "tank 0x%016llx out 0x%016llx rebuilt 0x%016llx takes %d moves left %d\n", (unsigned long long)tank,
+            (unsigned long long)out, (unsigned long long)rebuilt, takes, left );
     return 0;
     }
 
@@ -132,7 +150,9 @@ int main( int argc, char **argv )
     printf( "FAIL the loop is not what it was: 0x%016llx\n", (unsigned long long)tank );
   if( out != OUT_SUM )
     printf( "FAIL the output is not what it was: 0x%016llx\n", (unsigned long long)out );
-  if( tank != TANK_SUM || out != OUT_SUM || left )
+  if( rebuilt != REBUILT_SUM )
+    printf( "FAIL the rebuilt loop is not what it was: 0x%016llx\n", (unsigned long long)rebuilt );
+  if( tank != TANK_SUM || out != OUT_SUM || rebuilt != REBUILT_SUM || left )
     return 1;
   printf( "golden test passed\n" );
 #else

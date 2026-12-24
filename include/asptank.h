@@ -32,17 +32,11 @@ uint64_t asp_tank_iter( AspTank *t );
 // peak of the loop, peak to peak
 uint64_t asp_tank_peak( AspTank *t );
 
-// set iteration and peak on every chip
-int asp_tank_set_head( AspTank *t, uint64_t iter, uint64_t peak );
-
 // sample rate
 int asp_tank_rate( AspTank *t );
 
-// last log event the tank includes
+// last log event the tank included when it was opened
 uint64_t asp_tank_seq( AspTank *t );
-
-// set it on every chip
-int asp_tank_set_seq( AspTank *t, uint64_t seq );
 
 // 64 hex chars
 int asp_tank_bind( AspTank *t, const char *session_hex );
@@ -67,8 +61,8 @@ int asp_tank_chip_write( AspTank *t, uint32_t k, const AspChipHead *h, const int
 /* n frames at pos, wrapping round the loop. mix has 2n int64 */
 int asp_tank_get( AspTank *t, int64_t pos, int64_t n, int64_t *mix );
 
-// write n frames at pos, wrapping round the loop
-int asp_tank_put( AspTank *t, int64_t pos, int64_t n, const int64_t *mix );
+// zero every chip, and the peak
+int asp_tank_clear( AspTank *t );
 
 /* a take's level is a right shift (0 as recorded, 1 half, -1 double) or ASP_LEV_OFF.
    moving a take from one level to another adds the difference, so insert, remove and a
@@ -77,9 +71,6 @@ int64_t asp_level( int64_t x, int lev );
 
 // change the level of stereo frames already in a mix
 void asp_mix_level( const int32_t *pcm, int64_t n, int64_t *mix, int ol, int orr, int nl, int nr );
-
-// the same on a stretch of the tank
-int asp_tank_level( AspTank *t, int64_t pos, const int32_t *pcm, int64_t n, int ol, int orr, int nl, int nr );
 
 /* one tick of the loop to output pcm; returns the new peak (peak to peak) */
 /* shift: how far the last tick was brought down to fit (kept between calls). when it changes, this tick fades from

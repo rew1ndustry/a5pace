@@ -40,12 +40,7 @@ One group per thread, each with its headers:
 
 Leave `a5droid.c` alone: it does not compile here, so it cannot be proved.
 
-**3.2 Remove the second way of doing things.** Sonnet, reviewed by Opus.
-
-- `asp_rebuild`, `a5create.c` and `clicklib.c` change a closed tank through `asp_move_take` and `asp_job_step`. Give them one function that walks the chips once and calls `asp_job_chip`.
-- Then delete `asp_job_step`, `asp_job_step_to`, `asp_job_goto`, `asp_apply_take`, `asp_tank_put`, `asp_tank_set_head`, `asp_tank_set_seq` and `FSTALE`. Change the tests that use them.
-- Keep `asp_tank_get`: the export and the tests read with it.
-- Test: a rebuilt loop has the same samples as before the change.
+**3.2 Remove the second way of doing things.** Done 2026-12-23, see the end of `DESIGN-NOTES.md`.
 
 **3.3 One copy of each helper.** Sonnet.
 

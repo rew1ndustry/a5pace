@@ -528,8 +528,6 @@ int64_t asp_click_insert( AspStore *s, AspTank *t, int64_t iter, int32_t *mono, 
 
   if( in && t && asp_move_take( t, s, k.id, -1, 0, -1, (AspPlace)ASP_PLACE_OFF, ( AspPlace ){ lev_l, lev_r, 0 } ) )
     return -1;
-  if( t )
-    asp_tank_set_seq( t, (uint64_t)asp_log_last( s ) );
   return k.id;
   }
 
@@ -582,8 +580,6 @@ int asp_click_clear( AspStore *s, AspTank *t )
     }
 
   asp_log( s, "click", "click_cleared", "{}", 0 );
-  if( t )
-    asp_tank_set_seq( t, (uint64_t)asp_log_last( s ) );
   free( g );
   return cleared;
   }
@@ -683,7 +679,5 @@ int64_t asp_import_adopt( AspStore *s, AspTank *t, int64_t iter, const char *par
 
   if( in && t && asp_move_take( t, s, k.id, -1, 0, -1, (AspPlace)ASP_PLACE_OFF, ( AspPlace ){ lev_l, lev_r, 0 } ) )
     return -1;
-  if( t )
-    asp_tank_set_seq( t, (uint64_t)asp_log_last( s ) );
   return k.id;
   }

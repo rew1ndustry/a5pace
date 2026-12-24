@@ -159,7 +159,7 @@ int main( int argc, char **argv )
       {
       asp_tank_close( t );
       t = NULL;
-      } /* it will be rebuilt at the next start */
+      } /* a5pace will not start on it, and says to run a5rebuild */
     if( clear )
       {
       int n = asp_click_clear( s, t );

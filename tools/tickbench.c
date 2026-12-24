@@ -84,10 +84,12 @@ int main( int argc, char **argv )
   memset( mix, 0, sizeof mix );
   for( int t = 0; t < ticks; t++ )
     {
+    AspChipHead h;
+    uint32_t k = (uint32_t)t % asp_tank_chips( tk );
     double a = now_ms();
-    asp_tank_get( tk, (int64_t)t * ASP_TICK, ASP_TICK, mix );
+    asp_tank_chip_read( tk, k, &h, mix );
     double b = now_ms();
-    asp_tank_put( tk, (int64_t)t * ASP_TICK, ASP_TICK, mix );
+    asp_tank_chip_write( tk, k, &h, mix );
     double c = now_ms();
     int sh = 0;
     asp_mix_out( 1 << 20, out, ASP_TICK, mix, &sh );
@@ -96,8 +98,8 @@ int main( int argc, char **argv )
     add( &tp, c - b );
     add( &mo, d - c );
     }
-  show( "tank get (one tick)", &tg );
-  show( "tank put (one tick)", &tp );
+  show( "tank chip read", &tg );
+  show( "tank chip write", &tp );
   show( "mix to output (one tick)", &mo );
 
   asp_tank_close( tk );

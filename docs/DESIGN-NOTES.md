@@ -38,3 +38,10 @@ The moves rule and chip model (nut, firm), and the project status notes as they 
 - Draining during a sync hunt ends the hunt: the loop runs on from its top at the last known round trip, nothing is recorded, and the moves finish.
 - `a5rebuild` and `a5recover` finish the listed moves when they make the loop anew: each take gets the state its move was bringing, and the list is emptied.
 - Tests: `tests/test_faults.c`, and the "reused" case in `tests/test_recover.sh`.
+
+## One way to change a tank (POLISH-PLAN 3.2, 2026-12-23)
+
+- A job is only ever done to a whole chip, by `asp_job_chip`. The core gives it chips as they come round. On a tank nobody is playing, `asp_jobs_run` walks the chips and gives them to all its jobs. `asp_move_take` is one job of that kind, and `asp_rebuild` does up to 32 takes in a walk.
+- The walk goes round again only for takes that wrap past the end of the loop, or are longer than it. Each job begins at the chip its take starts on, so its file is read forward.
+- The step path (`asp_job_step`, `asp_job_goto` and the rest) is gone. So are the random write to the tank, and the stale flag that went with it: a chip on disk always matches its crc.
+- A tank with a flag we do not know is refused when it is opened, and a5pace says to run `a5rebuild`. This is for spaces made or changed by the older `a5create`, `a5click` or `a5import`. The core plays a chip with a bad crc as silence and writes the silence back, so such a tank must never be opened.

@@ -70,6 +70,13 @@ static int same( AspTank *t )
   return ! memcmp( got, model, sizeof model );
   }
 
+/* move a stretch of a take from one pair of levels to another */
+static int apply( AspTank *t, AspStore *s, int64_t id, int64_t lo, int64_t hi, int ol, int orr, int nl, int nr )
+  {
+  AspPlace from = { ol, orr, 0, 0, 0, 0 }, to = { nl, nr, 0, 0, 0, 0 };
+  return asp_move_take( t, s, id, -1, lo, hi, from, to );
+  }
+
 /* the tank: takes in and out, rebuild from the log, the header and the chips */
 int main( void )
   {
@@ -100,24 +107,24 @@ int main( void )
   CHECK( asp_take_add_d32( s, 5, 1, fb, 2, 48000, "off", 0, &tb ) == 0 ); /* 1 s in = 23000 into a 25000 loop */
 
   const int OFF = ASP_LEV_OFF;
-  CHECK( asp_apply_take( t, s, ta.id, 0, -1, OFF, OFF, 0, 0 ) == 0 );
+  CHECK( apply( t, s, ta.id, 0, -1, OFF, OFF, 0, 0 ) == 0 );
   mput( A, 30000, 0, 0, -1, OFF, OFF, 0, 0 );
   CHECK( same( t ) );
-  CHECK( asp_apply_take( t, s, tb.id, 0, -1, OFF, OFF, 2, OFF ) == 0 );
+  CHECK( apply( t, s, tb.id, 0, -1, OFF, OFF, 2, OFF ) == 0 );
   mput( B, 7000, 48000, 0, -1, OFF, OFF, 2, OFF );
   CHECK( same( t ) ); /* wraps past the loop end */
-  CHECK( asp_apply_take( t, s, ta.id, 0, -1, 0, 0, 1, -1 ) == 0 );
+  CHECK( apply( t, s, ta.id, 0, -1, 0, 0, 1, -1 ) == 0 );
   mput( A, 30000, 0, 0, -1, 0, 0, 1, -1 );
   CHECK( same( t ) ); /* change of level */
-  CHECK( asp_apply_take( t, s, tb.id, 100, 5000, 2, OFF, OFF, OFF ) == 0 );
+  CHECK( apply( t, s, tb.id, 100, 5000, 2, OFF, OFF, OFF ) == 0 );
   mput( B, 7000, 48000, 100, 5000, 2, OFF, OFF, OFF );
   CHECK( same( t ) ); /* ranged removal */
-  CHECK( asp_apply_take( t, s, tb.id, 0, 100, 2, OFF, OFF, OFF ) == 0 );
+  CHECK( apply( t, s, tb.id, 0, 100, 2, OFF, OFF, OFF ) == 0 );
   mput( B, 7000, 48000, 0, 100, 2, OFF, OFF, OFF );
-  CHECK( asp_apply_take( t, s, tb.id, 5000, -1, 2, OFF, OFF, OFF ) == 0 );
+  CHECK( apply( t, s, tb.id, 5000, -1, 2, OFF, OFF, OFF ) == 0 );
   mput( B, 7000, 48000, 5000, -1, 2, OFF, OFF, OFF );
   CHECK( same( t ) );
-  CHECK( asp_apply_take( t, s, ta.id, 0, -1, 1, -1, OFF, OFF ) == 0 );
+  CHECK( apply( t, s, ta.id, 0, -1, 1, -1, OFF, OFF ) == 0 );
   mput( A, 30000, 0, 0, -1, 1, -1, OFF, OFF );
     {
     static int64_t z[LOOP * 2];
@@ -147,8 +154,17 @@ int main( void )
   memset( model, 0, sizeof model );
   CHECK( asp_rebuild( t, s, q0 ) == 0 && same( t ) ); /* before any state: empty */
 
-  CHECK( asp_tank_set_head( t, 193, 12345 ) == 0 );
-  CHECK( asp_tank_bind( t, asp_session_id( s ) ) == 0 && asp_tank_set_seq( t, 77 ) == 0 );
+  CHECK( asp_tank_bind( t, asp_session_id( s ) ) == 0 );
+  for( uint32_t k = 0; k < asp_tank_chips( t ); k++ )
+    {
+    static int64_t m[2 * ASP_TICK];
+    AspChipHead h;
+    CHECK( asp_tank_chip_read( t, k, &h, m ) == 0 );
+    h.f.iter = 193;
+    h.f.peak = 12345;
+    h.f.seq = 77;
+    CHECK( asp_tank_chip_write( t, k, &h, m ) == 0 );
+    }
   asp_tank_close( t );
   t = asp_tank_open( p, e, sizeof e );
   CHECK( t && asp_tank_iter( t ) == 193 && asp_tank_peak( t ) == 12345 && asp_tank_frames( t ) == LOOP );
@@ -156,7 +172,7 @@ int main( void )
   CHECK( t && asp_tank_bound( t, asp_session_id( s ) ) &&
          ! asp_tank_bound( t, "0000000000000000000000000000000000000000000000000000000000000001" ) );
   CHECK( t && same( t ) ); /* the data is untouched by header writes */
-    { /* the stream: a chip written whole reads back whole, with its own header and crc; a put marks it stale */
+    { /* the stream: a chip written whole reads back whole, with its own header and crc */
     AspChipHead h, g;
     uint32_t last = asp_tank_chips( t ) - 1;
     int nf = asp_tank_chip_frames( t, last );
@@ -174,15 +190,8 @@ int main( void )
     CHECK( asp_tank_chip_read( t, last, &g, r ) == 0 && ! memcmp( m, r, sizeof( int64_t ) * 2 * nf ) );
     CHECK( g.f.iter == 5 && g.f.pass == 9 && g.f.out_shift == 2 && g.f.index == last && g.f.frames == (uint32_t)nf &&
            g.f.rate == 48000 );
-    CHECK( ! ( g.f.flags & ASP_CHIP_FSTALE ) );
-      {
-      int64_t one[2] = { 1, 2 }, back[2];
-      CHECK( asp_tank_put( t, asp_tank_frames( t ) - 1, 1, one ) == 0 &&
-             asp_tank_get( t, asp_tank_frames( t ) - 1, 1, back ) == 0 && back[0] == 1 );
-      CHECK( asp_tank_chip_read( t, last, &g, r ) == 0 && ( g.f.flags & ASP_CHIP_FSTALE ) && r[2 * nf - 2] == 1 );
-      }
-    CHECK( asp_tank_chip_write( t, last, &h, r ) == 0 && asp_tank_chip_read( t, last, &g, m ) == 0 &&
-           ! ( g.f.flags & ASP_CHIP_FSTALE ) );
+    int64_t back[2];
+    CHECK( asp_tank_get( t, asp_tank_frames( t ) - 1, 1, back ) == 0 && back[0] == m[2 * nf - 2] );
     CHECK( asp_tank_chip_read( t, asp_tank_chips( t ), &g, m ) == -1 );
       {
       FILE *o = fopen( "/nonexistent/x", "rb" );
@@ -190,7 +199,18 @@ int main( void )
       }
     }
 
-  asp_tank_close( t );
+    /* a flag this version does not know (older tools marked chips whose crc was not kept up): refused, never played */
+    {
+    static int64_t m[2 * ASP_TICK];
+    AspChipHead h;
+    CHECK( asp_tank_chip_read( t, 0, &h, m ) == 0 );
+    h.f.flags = 2;
+    CHECK( asp_tank_chip_write( t, 0, &h, m ) == 0 );
+    asp_tank_close( t );
+    t = asp_tank_open( p, e, sizeof e );
+    CHECK( ! t && strstr( e, "flags" ) );
+    }
+
   asp_close( s );
   free( A );
   free( B );

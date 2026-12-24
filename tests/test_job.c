@@ -115,6 +115,17 @@ static int visits( AspJob *j, const int *order, int n, int64_t *cost )
   return -1;
   }
 
+/* does every chip of the tank read back good by the stream, crc and all, with this log point on it */
+static int stamped( AspTank *t, uint64_t seq )
+  {
+  static int64_t m[2 * ASP_TICK];
+  AspChipHead h;
+  for( uint32_t k = 0; k < asp_tank_chips( t ); k++ )
+    if( asp_tank_chip_read( t, k, &h, m ) || h.f.seq != seq )
+      return 0;
+  return 1;
+  }
+
 /* jobs and moves against a plain model of the loop, sample for sample */
 int main( void )
   {
@@ -172,13 +183,11 @@ int main( void )
   mput( M, 9000, 1, 48000, 1, hr );
   CHECK( same( t ) );
 
-    /* a conversion: the stereo take was fed live as stereo, and is replaced by its left channel as mono, in slices */
+    /* a conversion: the stereo take was fed live as stereo, and is replaced by its left channel as mono */
     {
     AspJob *j = asp_job_take( s, a.id, 0, -1, sw, -1, c11, 0 );
-    int steps = 0, rc;
-    while( ! ( rc = asp_job_step( j, t, 7000 ) ) )
-      steps++;
-    CHECK( rc == 1 && steps >= 2 ); /* it took several slices */
+    CHECK( j && asp_jobs_run( t, &j, 1, 41 ) == 0 );
+    CHECK( asp_job_cells_left( j, LOOP ) == 0 && stamped( t, 41 ) );
     asp_job_free( j );
     mput( S, 30000, 2, 0, -1, sw );
     int32_t *ml = malloc( 30000 * 4 );
@@ -235,24 +244,13 @@ int main( void )
     free( bm );
     }
 
-    /* limits: a job stopped part way, moved on; a part of a take out again */
+    /* a part of a take out again, and back */
     {
     AspPlace st = { 0, 0, 0 };
-    asp_tank_clear( t );
+    CHECK( asp_tank_clear( t ) == 0 );
     memset( model, 0, sizeof model );
-    AspJob *j = asp_job_take( s, a.id, 0, -1, OFF, -1, st, -1 );
-    CHECK( j && asp_job_retarget( j, st ) == 0 ); /* not begun: may still be sent elsewhere */
-    CHECK( asp_job_step_to( j, t, INT64_MAX, 10000 ) == 0 && asp_job_cursor( j ) == 10000 );
-    mput( S, 10000, 2, 0, 1, st );
-    CHECK( same( t ) ); /* exactly the first 10000 frames */
-    CHECK( asp_job_retarget( j, st ) == -1 ); /* begun: no */
-    int rc;
-    while( ! ( rc = asp_job_step( j, t, 3333 ) ) )
-      {
-      }
-    CHECK( rc == 1 && asp_job_cursor( j ) == 30000 );
-    asp_job_free( j );
-    memset( model, 0, sizeof model );
+    CHECK( same( t ) );
+    CHECK( asp_move_take( t, s, a.id, -1, 0, -1, OFF, st ) == 0 );
     mput( S, 30000, 2, 0, 1, st );
     CHECK( same( t ) );
     CHECK( asp_move_take( t, s, a.id, -1, 100, 5000, st, OFF ) == 0 ); /* frames 100 .. 5000 only */
@@ -266,39 +264,23 @@ int main( void )
     CHECK( same( t ) );
     }
 
-    /* the offsets a job stacks as it streams: coming back to a tick goes straight to it, forward or back */
+    /* several jobs in one walk: they begin on different chips, one is longer than the loop, one wraps past its end, and
+       one has nothing to do. no jobs at all still stamps the chips */
     {
-    AspPlace st = { 0, 0, 0 };
-    asp_tank_clear( t );
-    memset( model, 0, sizeof model );
-    AspJob *j = asp_job_take( s, a.id, 0, -1, OFF, -1, st, -1 );
-    CHECK( asp_job_step_to( j, t, INT64_MAX, 15000 ) == 0 ); /* ticks 0 and 1 begun (a tick is 9600 frames) */
-    CHECK( asp_job_goto( j, 3 ) == 1 ); /* not streamed that far: carry on forward */
-    CHECK( asp_job_goto( j, 4 ) == -1 && asp_job_goto( j, -1 ) == -1 ); /* beyond the 30000 frames */
-    CHECK( asp_job_goto( j, 1 ) == 0 && asp_job_cursor( j ) == 9600 ); /* back to the start of tick 1 */
-    int rc;
-    while( ! ( rc = asp_job_step( j, t, 5000 ) ) )
-      {
-      }
-    CHECK( rc == 1 );
-    mput( S, 15000, 2, 0, 1, st );
-    mput( S + 2 * 9600, 30000 - 9600, 2, 9600, 1, st ); /* frames 9600 .. 15000 went in twice */
-    CHECK( same( t ) );
-    CHECK( asp_job_goto( j, 3 ) == 0 &&
-           asp_job_cursor( j ) == 28800 ); /* all four are stacked now: forward, with no decoding of 0..2 */
-    while( ! ( rc = asp_job_step( j, t, 5000 ) ) )
-      {
-      }
-    CHECK( rc == 1 );
-    mput( S + 2 * 28800, 30000 - 28800, 2, 28800, 1, st );
-    CHECK( same( t ) );
-    CHECK( asp_job_goto( j, 0 ) == 0 ); /* and the top again */
-    while( ! ( rc = asp_job_step( j, t, 5000 ) ) )
-      {
-      }
+    AspPlace st = { 0, 0, 0 }, c = { 1, 1, 0 };
+    AspJob *js[4] = { asp_job_take( s, b.id, 0, -1, OFF, -1, c, -1 ), asp_job_take( s, a.id, 0, -1, OFF, -1, st, -1 ),
+                      asp_job_take( s, a.id, 15000, 25000, OFF, -1, sw, -1 ),
+                      asp_job_take( s, a.id, 30000, -1, OFF, -1, st, -1 ) };
+    CHECK( asp_job_first_chip( js[0], LOOP ) == 0 && asp_job_first_chip( js[2], LOOP ) == 1 );
+    CHECK( asp_jobs_run( t, js, 4, 42 ) == 0 );
+    mput( M, 9000, 1, 48000, 1, c );
     mput( S, 30000, 2, 0, 1, st );
-    CHECK( rc == 1 && same( t ) );
-    asp_job_free( j );
+    mput( S + 2 * 15000, 10000, 2, 15000, 1, sw );
+    CHECK( same( t ) && stamped( t, 42 ) );
+    for( int i = 0; i < 4; i++ )
+      asp_job_free( js[i] );
+
+    CHECK( asp_jobs_run( t, NULL, 0, 43 ) == 0 && same( t ) && stamped( t, 43 ) );
     asp_tank_clear( t );
     memset( model, 0, sizeof model );
     }
@@ -435,7 +417,7 @@ int main( void )
         {
         }
       AspJob *j = asp_job_open( sz, 0, 0, -1, OFF, -1, st, -1 );
-      CHECK( j && asp_job_step( j, t, INT64_MAX ) == -1 );
+      CHECK( j && asp_jobs_run( t, &j, 1, 0 ) == -1 );
       asp_job_free( j );
       }
       {
@@ -447,7 +429,7 @@ int main( void )
         {
         }
       AspJob *j = asp_job_open( sz, 0, 0, -1, OFF, -1, st, -1 );
-      CHECK( j && asp_job_step( j, t, INT64_MAX ) == -1 );
+      CHECK( j && asp_jobs_run( t, &j, 1, 0 ) == -1 );
       asp_job_free( j );
       }
     free( C );
@@ -486,7 +468,11 @@ int main( void )
     memset( model, 0, sizeof model );
     CHECK( asp_move_take( t, s, bg.id, -1, 0, -1, OFF, st ) == 0 );
     getrusage( RUSAGE_SELF, &ru );
+#ifdef __SANITIZE_ADDRESS__
+    (void)before; /* the address sanitizer holds on to what is freed, so this would measure that */
+#else
     CHECK( ru.ru_maxrss - before < 16 * 1024 ); /* kb: the take is 66 MB decoded */
+#endif
     for( int64_t i = 0; i < N; i++ )
       {
       int64_t at = i % LOOP;
@@ -506,6 +492,7 @@ int main( void )
   mput( S, 30000, 2, 0, 1, sw );
   mput( M, 9000, 1, 48000, 1, c11 );
   CHECK( asp_rebuild( t, s, -1 ) == 0 && same( t ) );
+  CHECK( stamped( t, (uint64_t)asp_log_last( s ) ) );
   int64_t pk;
   CHECK( asp_take_peak( s, b.id, -1, &pk ) == 0 && pk > 0 );
   AspTakeState ps;

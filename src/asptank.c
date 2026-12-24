@@ -12,7 +12,7 @@
 
 /* The file is chips back to back (aspchip.h): each is a header then ASP_TICK frames, the last one fewer.
    Three handles on it, all unbuffered, so that none ever sees another's stale read-ahead and the stream never seeks:
-   f for random access (get/put, restamp), rf the stream's reader, wf the stream's writer. The one seek in a lap is
+   f for random access (get, restamp), rf the stream's reader, wf the stream's writer. The one seek in a lap is
    the wrap from the last chip back to the first. */
 struct AspTank
   {
@@ -25,7 +25,6 @@ struct AspTank
   unsigned char session[32];
   int64_t rnext, wnext; /* the chip each stream handle is at, -1 if not known */
   unsigned char *cb; /* one chip, for the stream */
-  unsigned char *stale; /* per chip: frames changed by put since the last stream write */
   };
 
 // put "message: path" in the caller's error buffer, if it gave one
@@ -103,21 +102,6 @@ static int restamp( AspTank *t )
   return 0;
   }
 
-// mark a chip's frames as changed, so its crc is not checked until the stream rewrites it
-static int mark_stale( AspTank *t, uint32_t k )
-  {
-  AspChipHead h;
-  if( t->stale[k] )
-    return 0;
-  if( head_get( t, k, &h ) )
-    return -1;
-  h.f.flags |= ASP_CHIP_FSTALE;
-  if( head_put( t, k, &h ) )
-    return -1;
-  t->stale[k] = 1;
-  return 0;
-  }
-
 // an AspTank around an open file, unbuffered
 static AspTank *tank_new( const char *path, FILE *f )
   {
@@ -141,7 +125,6 @@ static void tank_free( AspTank *t )
   if( t->wf )
     fclose( t->wf );
   free( t->cb );
-  free( t->stale );
   free( t );
   }
 
@@ -159,7 +142,6 @@ AspTank *asp_tank_create( const char *path, int64_t frames, int rate, char *err,
   t->frames = frames;
   t->rate = rate;
   t->chips = (uint32_t)( ( frames + BLK - 1 ) / BLK );
-  t->stale = calloc( t->chips, 1 );
 
   unsigned char *z = calloc( 1, STRIDE );
   uint32_t full = asp_crc32( 0, z, (size_t)BLK * 16 );
@@ -229,7 +211,6 @@ AspTank *asp_tank_open( const char *path, char *err, int errn )
   t->seq = h.f.seq;
   memcpy( t->session, h.f.session, 32 );
 
-  t->stale = calloc( t->chips, 1 );
   for( uint32_t k = 0; k < t->chips; k++ )
     {
     if( head_get( t, k, &h ) || h.f.index != k || h.f.chips != t->chips )
@@ -238,7 +219,13 @@ AspTank *asp_tank_open( const char *path, char *err, int errn )
       say( err, errn, "bad chip header", path );
       return NULL;
       }
-    t->stale[k] = ( h.f.flags & ASP_CHIP_FSTALE ) != 0;
+    /* tools before 2026-12-23 marked chips whose crc they had not kept up: played, those would be taken for damage */
+    if( h.f.flags & ~ASP_CHIP_FCLIP )
+      {
+      tank_free( t );
+      say( err, errn, "a chip has flags this version does not know", path );
+      return NULL;
+      }
     }
   return t;
   }
@@ -289,21 +276,6 @@ uint32_t asp_tank_chips( AspTank *t )
 int asp_tank_chip_frames( AspTank *t, uint32_t k )
   {
   return k < t->chips ? (int)cframes( t, k ) : 0;
-  }
-
-// set iteration and peak on every chip
-int asp_tank_set_head( AspTank *t, uint64_t iter, uint64_t peak )
-  {
-  t->iter = iter;
-  t->peak = peak;
-  return restamp( t );
-  }
-
-// set the log sequence on every chip
-int asp_tank_set_seq( AspTank *t, uint64_t seq )
-  {
-  t->seq = seq;
-  return restamp( t );
   }
 
 // tie the tank to a session, given as 64 hex digits
@@ -367,7 +339,7 @@ int asp_tank_chip_read( AspTank *t, uint32_t k, AspChipHead *h, int64_t *mix )
 
   if( asp_chip_unpack( t->cb, h, NULL ) || h->f.index != k || h->f.chips != t->chips )
     return -2;
-  if( ! ( h->f.flags & ASP_CHIP_FSTALE ) && asp_crc32( 0, t->cb + HEAD, n ) != h->f.dcrc )
+  if( asp_crc32( 0, t->cb + HEAD, n ) != h->f.dcrc )
     return -3;
 
   for( size_t i = 0; i < n / 8; i++ )
@@ -376,7 +348,7 @@ int asp_tank_chip_read( AspTank *t, uint32_t k, AspChipHead *h, int64_t *mix )
   }
 
 /* chip k into the file in one write. the caller gives iter, pass, seq, peak, out_shift and flags in h;
-   index, chips, frames, rate, session and the crcs are set here, and the stale mark is cleared */
+   index, chips, frames, rate, session and the crcs are set here */
 int asp_tank_chip_write( AspTank *t, uint32_t k, const AspChipHead *in, const int64_t *mix )
   {
   AspChipHead h = *in;
@@ -398,7 +370,6 @@ int asp_tank_chip_write( AspTank *t, uint32_t k, const AspChipHead *in, const in
     asp_st64( t->cb + HEAD + 8 * i, (uint64_t)mix[i] );
 
   head_fill( t, &h, k );
-  h.f.flags &= ~ASP_CHIP_FSTALE;
   h.f.dcrc = asp_crc32( 0, t->cb + HEAD, n );
   asp_chip_pack( &h, t->cb );
 
@@ -415,45 +386,48 @@ int asp_tank_chip_write( AspTank *t, uint32_t k, const AspChipHead *in, const in
     }
 
   t->wnext = k + 1 < t->chips ? (int64_t)k + 1 : -1;
-  t->stale[k] = 0;
   return 0;
   }
 
-/* [pos, pos+n) split at the end of the loop and at every chip */
-static int span( AspTank *t, int64_t pos, int64_t n, int put, unsigned char *buf, int64_t *mix )
+// zero every chip, and the peak
+int asp_tank_clear( AspTank *t )
   {
+  static const int64_t zero[2 * BLK];
+  AspChipHead h;
+
+  t->peak = 0;
+  memset( &h, 0, sizeof h );
+  h.f.iter = t->iter;
+  h.f.seq = t->seq;
+
+  for( uint32_t k = 0; k < t->chips; k++ )
+    if( asp_tank_chip_write( t, k, &h, zero ) )
+      return -1;
+  return 0;
+  }
+
+// read n frames of the loop from pos, wrapping: split at the end of the loop and at every chip
+int asp_tank_get( AspTank *t, int64_t pos, int64_t n, int64_t *mix )
+  {
+  unsigned char buf[BLK * 16];
+
   pos %= t->frames;
   if( pos < 0 )
     pos += t->frames;
 
   while( n > 0 )
     {
-    int64_t k = n, i, inchip = BLK - pos % BLK;
     uint32_t ck = (uint32_t)( pos / BLK );
-    if( k > inchip )
-      k = inchip;
-    if( k > t->frames - pos )
-      k = t->frames - pos;
+    int64_t k = cframes( t, ck ) - pos % BLK;
+    if( k > n )
+      k = n;
 
-    if( put && mark_stale( t, ck ) )
+    if( ASP_FSEEK( t->f, coff( ck ) + HEAD + ( pos % BLK ) * 16, SEEK_SET ) ||
+        fread( buf, 16, (size_t)k, t->f ) != (size_t)k )
       return -1;
-    if( ASP_FSEEK( t->f, coff( ck ) + HEAD + ( pos % BLK ) * 16, SEEK_SET ) )
-      return -1;
+    for( int64_t i = 0; i < 2 * k; i++ )
+      mix[i] = (int64_t)asp_ld64( buf + 8 * i );
 
-    if( put )
-      {
-      for( i = 0; i < 2 * k; i++ )
-        asp_st64( buf + 8 * i, (uint64_t)mix[i] );
-      if( fwrite( buf, 16, (size_t)k, t->f ) != (size_t)k )
-        return -1;
-      }
-    else
-      {
-      if( fread( buf, 16, (size_t)k, t->f ) != (size_t)k )
-        return -1;
-      for( i = 0; i < 2 * k; i++ )
-        mix[i] = (int64_t)asp_ld64( buf + 8 * i );
-      }
     mix += 2 * k;
     n -= k;
     pos += k;
@@ -461,22 +435,6 @@ static int span( AspTank *t, int64_t pos, int64_t n, int put, unsigned char *buf
       pos = 0;
     }
   return 0;
-  }
-
-// read n frames of the loop from pos, wrapping
-int asp_tank_get( AspTank *t, int64_t pos, int64_t n, int64_t *mix )
-  {
-  unsigned char b[BLK * 16];
-  return span( t, pos, n, 0, b, mix );
-  }
-
-// write n frames of the loop at pos, wrapping
-int asp_tank_put( AspTank *t, int64_t pos, int64_t n, const int64_t *mix )
-  {
-  unsigned char b[BLK * 16];
-  int rc = span( t, pos, n, 1, b, (int64_t *)mix );
-  fflush( t->f );
-  return rc;
   }
 
 // apply a level to a sample: a shift, right is quieter, left is louder; off gives 0
@@ -497,25 +455,6 @@ void asp_mix_level( const int32_t *pcm, int64_t n, int64_t *mix, int ol, int orr
     *mix++ += asp_level( pcm[2 * i], nl ) - asp_level( pcm[2 * i], ol );
     *mix++ += asp_level( pcm[2 * i + 1], nr ) - asp_level( pcm[2 * i + 1], orr );
     }
-  }
-
-// the same on a stretch of the tank
-int asp_tank_level( AspTank *t, int64_t pos, const int32_t *pcm, int64_t n, int ol, int orr, int nl, int nr )
-  {
-  int64_t mix[BLK * 2];
-  while( n > 0 )
-    {
-    int64_t k = n < BLK ? n : BLK;
-    if( asp_tank_get( t, pos, k, mix ) )
-      return -1;
-    asp_mix_level( pcm, k, mix, ol, orr, nl, nr );
-    if( asp_tank_put( t, pos, k, mix ) )
-      return -1;
-    pcm += 2 * k;
-    pos += k;
-    n -= k;
-    }
-  return 0;
   }
 
 // make output samples from mix, shifted down by as much as the peak needs; returns the new peak

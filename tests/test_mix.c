@@ -368,8 +368,12 @@ int main( void )
       {
       loud[2 * i] = loud[2 * i + 1] = ( i & 1 ) ? -1200000000LL : 1200000000LL;
       } /* peak to peak 2.4e9: needs 2 bits down */
-    for( int64_t pos = 0; pos < LOOP; pos += ASP_TICK )
-      asp_tank_put( r.t, pos, LOOP - pos < ASP_TICK ? LOOP - pos : ASP_TICK, loud );
+    for( uint32_t k = 0; k < asp_tank_chips( r.t ); k++ )
+      {
+      static int64_t was[2 * ASP_TICK];
+      AspChipHead h;
+      CHECK( asp_tank_chip_read( r.t, k, &h, was ) == 0 && asp_tank_chip_write( r.t, k, &h, loud ) == 0 );
+      }
     int32_t in[2 * ASP_TICK] = { 0 }, a[2 * ASP_TICK], b[2 * ASP_TICK], c[2 * ASP_TICK];
     /* the first: the chips ahead are looked at whole, so it slopes down over this tick, before the loud chip is the one
        played */
