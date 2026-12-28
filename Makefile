@@ -1,7 +1,8 @@
 # libFLAC: FLACDIR is a source tree with include/; it is built once into build/flac.
-# set FLACDIR= (empty) to use the system libflac-dev instead.
+PREFIX ?= $(HOME)
+# without that folder, or with FLACDIR= (empty), the system's libflac-dev is used. it must be 1.4 or later: older ones have no 32 bit.
 # sqlite: third_party/sqlite (run third_party/fetch.sh) if present, else the system libsqlite3-dev.
-FLACDIR  ?= $(HOME)/arb/flac
+FLACDIR  ?= $(wildcard $(HOME)/arb/flac)
 FLACLIB   = build/flac/src/libFLAC/libFLAC.a
 CFLAGS   ?= -O2 -Wall -Wextra
 # the compiler notes which headers each target was made from (a .d file beside it), and make reads them at the end of this file:
@@ -13,6 +14,11 @@ FLAC_CFLAGS = -I$(FLACDIR)/include
 FLAC_LIBS   = $(FLACLIB) -lm -lpthread
 FLAC_DEP    = $(FLACLIB)
 else
+ifneq ($(MAKECMDGOALS),clean)
+ifneq ($(shell pkg-config --atleast-version=1.4 flac 2> /dev/null && echo ok),ok)
+$(error no libFLAC 1.4 or later. On Debian 13 or later: apt install pkg-config libflac-dev. Otherwise get its source, and say make FLACDIR=/path/to/flac)
+endif
+endif
 FLAC_CFLAGS = $(shell pkg-config --cflags flac)
 FLAC_LIBS   = $(shell pkg-config --libs flac)
 FLAC_DEP    =
@@ -51,7 +57,7 @@ bin/embed: examples/embed.c build/libaspace.a $(SQL_OBJ)
 	@mkdir -p bin
 	$(CC) $(CFLAGS) $(INC) $(SQL_CFLAGS) $(CODEC_CFLAGS) -o $@ examples/embed.c build/libaspace.a $(SQL_OBJ) $(FLAC_LIBS) $(SQL_LIBS)
 
-all: bin/embed bin/a5web bin/a5create bin/a5click bin/a5export bin/a5import bin/a5recover bin/a5rebuild bin/a5peaks bin/a5tune bin/gateprobe bin/a5pace bin/a5control bin/a5hell bin/aspflac bin/aspstore bin/asptank bin/test_store bin/test_tank bin/test_sync bin/test_core bin/test_job bin/test_mix bin/test_gate bin/test_codec bin/test_takefile bin/test_keeper
+all: bin/embed bin/a5tream bin/a5line bin/streamcheck bin/a5web bin/a5create bin/a5click bin/a5export bin/a5import bin/a5recover bin/a5rebuild bin/a5peaks bin/a5tune bin/gateprobe bin/a5pace bin/a5control bin/a5hell bin/aspflac bin/aspstore bin/asptank bin/test_store bin/test_tank bin/test_sync bin/test_core bin/test_job bin/test_mix bin/test_gate bin/test_codec bin/test_takefile bin/test_keeper
 
 $(FLACLIB):
 	cmake -S $(FLACDIR) -B build/flac -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DWITH_OGG=OFF \
@@ -255,6 +261,35 @@ bin/a5hell: src/a5hell.c build/a5term.o build/a5map.o build/a5mixer.o build/ctlc
 	@mkdir -p bin
 	$(CC) $(CFLAGS) $(INC) -o $@ src/a5hell.c build/a5term.o build/a5map.o build/a5mixer.o build/ctlclient.o build/aspjson.o
 
+# live sound over the network (docs/A5TREAM.md). the parts that decide are apart from the sockets, so tests can drive them
+STREAM = build/a5seal.o build/a5chunk.o build/a5rate.o build/a5jit.o
+build/a5seal.o build/a5chunk.o build/a5rate.o build/a5jit.o build/a5meet.o: build/%.o: src/%.c
+	@mkdir -p build
+	$(CC) $(CFLAGS) $(INC) -c -o $@ $<
+# a5tream stands alone: no database, so that a machine that only listens needs little
+STREAM_BASE = build/codec_$(CODEC).o build/aspchip.o build/sha256.o
+bin/a5tream: src/a5tream.c build/a5meet.o build/ctlsrv.o $(STREAM) $(STREAM_BASE)
+	@mkdir -p bin
+	$(CC) $(CFLAGS) $(INC) -o $@ src/a5tream.c build/a5meet.o build/ctlsrv.o $(STREAM) $(STREAM_BASE) $(FLAC_LIBS) -lpthread
+# only that: build it, prove it on this machine, put it in place
+a5tream: bin/a5tream
+check-a5tream: bin/a5tream bin/a5line bin/streamcheck
+	tests/test_tream.sh
+install-a5tream: bin/a5tream
+	@mkdir -p $(PREFIX)/bin
+	install -m 755 bin/a5tream $(PREFIX)/bin/
+	@echo "installed a5tream in $(PREFIX)/bin"
+bin/test_stream: tests/test_stream.c $(STREAM) build/libaspace.a $(SQL_OBJ)
+	@mkdir -p bin
+	$(CC) $(CFLAGS) $(INC) -o $@ tests/test_stream.c $(STREAM) build/libaspace.a $(SQL_OBJ) $(FLAC_LIBS) $(SQL_LIBS)
+# a bad line in a box, and a sound that can be checked: for testing only
+bin/a5line: tools/a5line.c build/a5meet.o build/a5seal.o build/sha256.o
+	@mkdir -p bin
+	$(CC) $(CFLAGS) $(INC) -o $@ tools/a5line.c build/a5meet.o build/a5seal.o build/sha256.o -lpthread
+bin/streamcheck: tools/streamcheck.c
+	@mkdir -p bin
+	$(CC) $(CFLAGS) $(INC) -o $@ tools/streamcheck.c
+
 bin/test_mixparse: tests/test_mixparse.c build/a5mixer.o build/ctlclient.o
 	$(CC) $(CFLAGS) $(INC) -o $@ tests/test_mixparse.c build/a5mixer.o build/ctlclient.o
 
@@ -264,16 +299,16 @@ bin/test_gate: tests/test_gate.c build/gate.o
 
 # the tests, several at once (tests/run.sh; JOBS=1 for one at a time). each makes its own artist, not yours
 UNIT = test_helpers test_chip test_codec test_takefile test_keeper test_job test_faults test_golden test_mixparse test_gate test_mix \
-       test_store test_tank test_tick test_sync test_core
+       test_store test_tank test_tick test_sync test_core test_stream
 ENDS = test_cal.sh test_runner.sh test_sdl.sh test_recover.sh test_start.sh test_export.sh test_import.sh test_web.sh \
-       test_click.sh test_embed.sh test_pure.sh test_rebuild.sh test_ur22c.py
+       test_click.sh test_tream.sh test_embed.sh test_pure.sh test_rebuild.sh test_ur22c.py
 test: all $(UNIT:%=bin/%)
 	tests/run.sh $(ENDS:%=tests/%) $(UNIT:%=bin/%)
 
 # the unit tests again, built to stop at a bad memory access or undefined arithmetic. test_faults drops a running core on purpose
 # (as a kill does), so what that leaves behind is not looked for there
 SAN      = -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined
-SAN_OBJ  = $(LIBOBJ:build/%=build/san/%)
+SAN_OBJ  = $(LIBOBJ:build/%=build/san/%) $(STREAM:build/%=build/san/%)
 SAN_UNIT = $(filter-out test_mixparse test_faults,$(UNIT))
 build/san/%.o: src/%.c src/schema_sql.h $(FLAC_DEP)
 	@mkdir -p build/san
@@ -287,10 +322,9 @@ check-san: $(SAN_UNIT:%=bin/san/%) bin/san/test_faults
 
 gate-diff:
 	tests/gate_diff.sh $(FILES)
-PREFIX ?= $(HOME)
-install: bin/a5web bin/a5pace bin/a5control bin/a5hell bin/a5tune bin/a5create bin/a5click bin/a5export bin/a5import bin/a5recover bin/a5rebuild bin/a5peaks bin/aspflac
+install: bin/a5tream bin/a5web bin/a5pace bin/a5control bin/a5hell bin/a5tune bin/a5create bin/a5click bin/a5export bin/a5import bin/a5recover bin/a5rebuild bin/a5peaks bin/aspflac
 	@mkdir -p $(PREFIX)/bin
-	install -m 755 bin/a5pace bin/a5control bin/a5hell bin/a5web $(PREFIX)/bin/
+	install -m 755 bin/a5pace bin/a5control bin/a5hell bin/a5web bin/a5tream $(PREFIX)/bin/
 	@if [ -x bin/a5sdl ]; then install -m 755 bin/a5sdl $(PREFIX)/bin/; fi
 	@mkdir -p $(PREFIX)/etc/a5web
 	install -m 644 web/index.html web/a5web.js $(PREFIX)/etc/a5web/
@@ -305,10 +339,10 @@ install: bin/a5web bin/a5pace bin/a5control bin/a5hell bin/a5tune bin/a5create b
 	@mkdir -p $(PREFIX)/etc
 	@[ -f $(PREFIX)/etc/a5hell.cfg ] || install -m 644 share/a5hell.cfg $(PREFIX)/etc/a5hell.cfg
 	bin/a5pace profiles install
-	@echo "installed a5pace a5control a5hell a5card a5doctor a5play a5cal a5start a5tune a5create a5click a5export a5import a5recover a5rebuild a5peaks a5flac ur22c a5ur22c.a5p in $(PREFIX)/bin"
+	@echo "installed a5pace a5tream a5control a5hell a5card a5doctor a5play a5cal a5start a5tune a5create a5click a5export a5import a5recover a5rebuild a5peaks a5flac ur22c a5ur22c.a5p in $(PREFIX)/bin"
 clean:
 	rm -rf bin build/san build/*.o build/*.d src/schema_sql.h
-.PHONY: all lib test check-san clean gate-diff install
+.PHONY: a5tream check-a5tream install-a5tream all lib test check-san clean gate-diff install
 
 # a change to the rules makes everything again (and so do targets from before the .d files)
 $(LIBOBJ) $(SHARED) bin/a5control bin/a5hell bin/a5web bin/a5sdl bin/test_chip bin/test_mixparse: Makefile

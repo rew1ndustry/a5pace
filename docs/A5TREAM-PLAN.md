@@ -99,7 +99,7 @@ Each stage is tested before the next one starts.
 - **Stage 3, finished takes.** Two players through the server, both keep modes, and recovery after a cut line. This is the first version you could play with.
 - **Stage 4, live and self-adjusting.** Takes are sent while being played, with bits dropped and filled in later.
 - **Stage 5, produce mode.** Submitting, the producer's list, veto, and moving the role, in a5hell and a5web.
-- **Stage 6, direct p2p.** A faster path for players who can reach each other, with the server as the fallback.
+- **Stage 6, direct p2p.** A faster path for players who can reach each other, with the server as the fallback. The live line itself was built early, on 2026-12-28, as a program of its own (`A5TREAM.md`): direct sound to several listeners, the throttle, and a page that only introduces them. It does not touch the loop, the takes or the store.
 
 **Envelopes later:** mix events carry a kind and a version, and unknown kinds are passed on. Envelopes must use integer arithmetic, or the loops would stop being identical.
 
