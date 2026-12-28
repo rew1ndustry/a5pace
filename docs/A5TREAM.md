@@ -27,6 +27,8 @@ a5tream send < sound.pcm
 arecord -q -t raw -f S32_LE -r 48000 -c 2 | a5tream send
 ```
 
+`a5live` does that second one for a UR22C, with the left input on both sides. `A5LIVE_DEV` and `A5LIVE_FROM` choose another card or side. In general, `--from left` or `--from right` sends one side of the source to both.
+
 On the other machine:
 
 ```

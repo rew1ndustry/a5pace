@@ -67,7 +67,7 @@ enum
 
 typedef struct
   {
-  int send, port, ctl, max, start, depth, buffer, most, card, verbose, far;
+  int send, port, ctl, max, start, depth, buffer, most, card, verbose, far, from;
   int64_t seconds;
   char room[100], secret[200], meet[400], stun[200], peer[200], name[32], map[400];
   } Options;
@@ -847,7 +847,7 @@ static void *reader( void *user )
       {
       int32_t *to = s->source + (size_t)( ( s->from + s->n ) % SOURCE ) * ASP_TICK * A5CHUNK_CH;
       for( int i = 0; i < ASP_TICK * A5CHUNK_CH; i++ )
-        to[i] = (int32_t)asp_ld32( b + 4 * i );
+        to[i] = (int32_t)asp_ld32( b + 4 * ( s->o->from == 1 ? i & ~1 : s->o->from == 2 ? i | 1 : i ) );
       s->n++;
       }
     pthread_mutex_unlock( &s->lock );
@@ -1295,7 +1295,8 @@ static const char USAGE[] =
     "  --max KBIT          never faster than this, for each listener (default: no limit)\n"
     "  --start KBIT        begin at this speed (default 1000)\n"
     "  --depth N           never more than the top N bits, 8 to 32 (default 32)\n"
-    "hear:\n"
+    "  --from SIDE         left or right: that side of the source goes to both sides (default both, as it is)\n"
+  "hear:\n"
     "  --buffer MS         how far behind to listen (default 1000)\n"
     "  --most MS           the buffer may grow to this by itself, when sound comes too late (default 5000). the same as\n"
   "                      --buffer: never, the sound keeps its place whatever is lost\n"
@@ -1445,6 +1446,12 @@ int main( int argc, char **argv )
       o.depth = number( a, v, A5CHUNK_MIN, A5CHUNK_MAX );
     else if( ! strcmp( a, "--buffer" ) )
       o.buffer = number( a, v, TICK_MS, 10000 );
+    else if( ! strcmp( a, "--from" ) )
+      {
+      o.from = ! strcmp( v, "left" ) ? 1 : ! strcmp( v, "right" ) ? 2 : ! strcmp( v, "both" ) ? 0 : -1;
+      if( o.from < 0 )
+        die( "--from is left, right or both" );
+      }
     else if( ! strcmp( a, "--most" ) )
       o.most = number( a, v, TICK_MS, 10000 );
     else if( ! strcmp( a, "--seconds" ) )

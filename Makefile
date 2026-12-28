@@ -328,7 +328,7 @@ install: bin/a5tream bin/a5web bin/a5pace bin/a5control bin/a5hell bin/a5tune bi
 	@if [ -x bin/a5sdl ]; then install -m 755 bin/a5sdl $(PREFIX)/bin/; fi
 	@mkdir -p $(PREFIX)/etc/a5web
 	install -m 644 web/index.html web/a5web.js $(PREFIX)/etc/a5web/
-	install -m 755 tools/a5card tools/a5doctor tools/a5play tools/a5cal tools/a5start $(PREFIX)/bin/
+	install -m 755 tools/a5card tools/a5doctor tools/a5play tools/a5cal tools/a5start tools/a5live $(PREFIX)/bin/
 	install -m 755 bin/a5tune bin/a5create bin/a5click bin/a5export bin/a5import bin/a5recover bin/a5rebuild bin/a5peaks $(PREFIX)/bin/
 	install -m 755 bin/aspflac $(PREFIX)/bin/a5flac
 	install -m 755 tools/ur22c tools/a5ur22c.a5p $(PREFIX)/bin/

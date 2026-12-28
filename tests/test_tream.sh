@@ -100,6 +100,34 @@ hard() {
   [ "$gaps" -le 5 ] || fail "$gaps ticks lost on a hard line: $(cat "$W/h.sum")"
 }
 
+# one side of the source on both sides of the listener
+sides() {
+  send sides key --port $(( BASE + 6 )) --from left &
+  s=$!
+  hear l sides key 6 --peer "127.0.0.1:$(( BASE + 6 ))"
+  kill $s
+  python3 - "$W/l.pcm" "$W/l.map" "$W/in.pcm" << 'P' || fail "--from left is wrong"
+import array, sys
+got, src = open(sys.argv[1], 'rb'), open(sys.argv[3], 'rb')
+seen = 0
+for line in open(sys.argv[2]):
+    k, what, tick = line.split()
+    a = array.array('I', got.read(76800))
+    if what != 'play':
+        continue
+    seen += 1
+    src.seek(int(tick) * 76800)
+    b = array.array('I', src.read(76800))
+    low = 0
+    for v in a:
+        low |= v
+    keep = 0xffffffff & ~((low & -low) - 1) if low else 0
+    if a[0::2] != a[1::2] or list(a[0::2]) != [v & keep for v in b[0::2]]:
+        sys.exit(1)
+sys.exit(seen < 15)
+P
+}
+
 meet() {
   mkdir "$W/web"
   cp cloud/a5meet.php "$W/web/"
@@ -136,6 +164,8 @@ bad &
 two=$!
 hard &
 three=$!
+sides &
+four=$!
 if command -v php > /dev/null; then
   meet &
   wait $!
@@ -143,6 +173,6 @@ if command -v php > /dev/null; then
 else
   with="(no php: the meeting page was not tried)"
 fi
-wait $one $two $three
+wait $one $two $three $four
 [ -e "$W/failed" ] && exit 1
 echo "a5tream: exact counts, right samples, on a good line, a bad one, a hard one, $with"

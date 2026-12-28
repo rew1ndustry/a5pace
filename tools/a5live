@@ -1,0 +1,33 @@
+#!/bin/bash
+# a5live [a5tream send options]
+# what the sound card hears, live to everyone in the room (docs/A5TREAM.md). one side of the card goes to both sides of the
+# listener. ctrl-c stops it.
+#
+#   A5LIVE_DEV    the alsa device (default hw:UR22C)
+#   A5LIVE_FROM   left, right or both (default left)
+#
+# it takes nothing from anyone: if another program has the card, it says so and leaves.
+set -u
+DEV=${A5LIVE_DEV:-hw:UR22C}
+FROM=${A5LIVE_FROM:-left}
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+
+# run from a checkout, or installed
+A5TREAM=$HERE/bin/a5tream
+[ -x "$A5TREAM" ] || A5TREAM=$(command -v a5tream)
+[ -n "$A5TREAM" ] || { echo "a5live: no a5tream: make install" >&2; exit 1; }
+
+# with the UR22C's loopback on, the listener would also hear whatever this machine plays
+case $DEV in
+  *UR22C*) command -v ur22c > /dev/null && ur22c loopback off > /dev/null 2>&1 ;;
+esac
+
+# can the card be had at all
+if ! why=$(arecord -D "$DEV" -q -t raw -f S32_LE -r 48000 -c 2 -d 1 2>&1 > /dev/null); then
+  echo "a5live: cannot record from $DEV: $why" >&2
+  echo "a5live: a5pace, Reaper or Audacity may have it" >&2
+  exit 1
+fi
+
+echo "a5live: $DEV, $FROM. ctrl-c stops" >&2
+arecord -D "$DEV" -q -t raw -f S32_LE -r 48000 -c 2 --buffer-time=500000 | "$A5TREAM" send --from "$FROM" -v "$@"
