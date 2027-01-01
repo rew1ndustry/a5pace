@@ -46,18 +46,14 @@ Sound everywhere is raw: signed 32 bit little endian, two channels interleaved, 
 
 ### The control port
 
-Both programs serve lines of text over TCP, on 127.0.0.1 only. You send a line, and get any number of lines back, the last being `OK` or `ERR` and a reason.
+Both programs take commands as lines of text over TCP, on 127.0.0.1 only, and answer with lines that end in `OK` or `ERR`. `CONTROL.md` has the protocol, how to find the port, a5tream's commands and figures, and an example in Python. a5pace's commands are in `SHELL.md`.
 
-- a5pace always has one. Its port is in the file `DIR/ctl`, and its commands are in `SHELL.md`. `WATCH` turns a connection into a stream of events.
-- a5tream has one when started with `--ctl PORT`. With `--ctl 1` it takes any free port and prints which. The commands are `STATUS` and `QUIT`, for `send` also `MAX` and `DEPTH`, and for `both` also `MAX`, `DEPTH` and `IDLE`.
-
-`STATUS` of `both` gives three lines of `name=value`, beginning with `in:`, `out:` and `store:`. Read them by name, as more may be added. `SOUND.md` says what they mean.
+From a terminal or a script, `a5control` does it for both:
 
 ```
-printf 'STATUS\n' | nc -q 1 127.0.0.1 47310
+a5control mysong STATE
+a5control headset STATUS
 ```
-
-There is no password on a control port: any program on the machine can use it.
 
 ### The settings of a link
 

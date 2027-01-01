@@ -280,10 +280,12 @@ playback() {
   fi
 }
 
-# a5tream in the middle, its exit status kept
+# a5tream in the middle, its exit status kept. when it ends by itself, or by QUIT, the ends of the pipe end because of
+# it, and that is no fault of theirs
 middle() {
   "${TREAM[@]}"
   echo $? > "$TMP/status"
+  : > "$TMP/stop"
 }
 
 # stop the whole pipe. interrupt is what a5tream closes its store on
@@ -349,7 +351,7 @@ run_pipe() {
   return "$(cat "$TMP/status" 2> /dev/null || echo 1)"
 }
 
-# where the running ones are noted, one file for each, named NAME.PID
+# where the running ones are noted, one file for each, named NAME.PID. a5tream writes its control port into it
 running_dir() {
   echo "$HOME/.local/state/a5tream"
 }
@@ -509,6 +511,13 @@ main() {
   MARK=$(running_dir)/$name.$$
   mkdir -p "$(running_dir)"
   : > "$MARK"
+
+  # every named link has a control port, and its number goes into the note, where a5control NAME finds it
+  if [[ " ${extra[*]} " != *" --ctl "* ]]; then
+    TREAM+=(--ctl 1)
+  fi
+
+  TREAM+=(--ctl-file "$MARK")
   run_pipe "$mode"
 }
 

@@ -1,4 +1,5 @@
 /* a5control DIR COMMAND...   send one command to a running aspace and print the reply
+   a5control NAME COMMAND...  the same to the a5tream that runs under NAME: HELP lists its commands. no command: STATUS
    a5control DIR WATCH         print events as they happen: "@tick type json"
    a5control DIR              the one line status
    commands: STATE LINE TAKES SAFE LIVE SYNC RELEARN GATE n|+n|-n RING n AUTOMIX off|fade n|overlap n|swap [each]
@@ -31,7 +32,8 @@ int main( int argc, char **argv )
 
   if( argc < 2 )
     {
-    fprintf( stderr, "usage: a5control [--start] DIR [COMMAND...]\n" );
+    fprintf( stderr, "usage: a5control [--start] DIR [COMMAND...]     a space\n"
+                     "       a5control NAME [COMMAND...]              a link started with a5tream NAME\n" );
     return 2;
     }
 
@@ -43,13 +45,27 @@ int main( int argc, char **argv )
     if( system( l ) == 0 )
       fd = ctlc_connect( argv[1] );
     }
+
+  // not a space that runs: a link of that name
+  const char *usual = "LINE";
+  if( fd < 0 && ! start )
+    {
+    fd = ctlc_connect_link( argv[1] );
+    usual = "STATUS";
+    }
+  if( fd == -2 )
+    {
+    fprintf( stderr, "a5control: more than one a5tream runs as %s\n", argv[1] );
+    return 1;
+    }
   if( fd < 0 )
     {
     fprintf( stderr, "a5control: %s is not running (no control port)\n", argv[1] );
     return 1;
     }
 
-  char line[1000] = "LINE";
+  char line[1000];
+  snprintf( line, sizeof line, "%s", usual );
   if( argc > 2 )
     {
     line[0] = 0;

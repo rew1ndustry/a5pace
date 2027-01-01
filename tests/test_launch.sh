@@ -8,7 +8,7 @@ ROOT=$PWD
 BASE=$(( 20000 + RANDOM % 9000 ))
 mkdir -p "$W/bin" "$W/home/.local/etc/a5tream"
 
-# records silence at the speed of a card, and fails for a card called Gone. with FAKE_DEAF it misses the first interrupt
+# records silence at the speed of a card, ends when nobody reads it, and fails for a card called Gone. with FAKE_DEAF it misses the first interrupt
 cat > "$W/bin/arecord" << 'F'
 #!/bin/bash
 [ "$1" = -l ] && { echo "card 0: Fake [Fake card], device 0: x [x]"; exit 0; }
@@ -18,7 +18,7 @@ while [ $# -gt 0 ]; do [ "$1" = -d ] && seconds=$2; shift; done
 [ "$seconds" != 0 ] && exec head -c $(( seconds * 384000 )) /dev/zero
 [ -n "${FAKE_DEAF:-}" ] && trap 'trap - INT' INT
 while true; do
-  head -c 76800 /dev/zero
+  head -c 76800 /dev/zero || [ -n "${FAKE_DEAF:-}" ] || exit 1
   sleep 0.2
 done
 F
@@ -177,6 +177,37 @@ fi
 
 [[ $out == *"nothing is running"* ]] || fail "--stop of nothing: $out"
 [ -z "$(ls "$HOME/.local/state/a5tream")" ] || fail "notes of running ones were left"
+
+# a5control by name: every command, and a folder of that name that is no running space does not stand in the way
+mkdir -p "$W/here/left"
+set -m
+bin/a5tream left > "$W/ctl.log" 2>&1 &
+L=$!
+bin/a5tream right > /dev/null 2>&1 &
+R=$!
+set +m
+sleep 4
+out=$(cd "$W/here" && "$ROOT/bin/a5control" left STATUS) || fail "a5control left STATUS: $out"
+[[ $out == *"in: "*connected=1*"out: "*"store: "* ]] || fail "a5control left STATUS said: $out"
+[ "$(bin/a5control left | wc -l)" = 3 ] || fail "a5control left alone is not STATUS"
+[[ $(bin/a5control left HELP) == *MAX*DEPTH*IDLE*QUIT* ]] || fail "a5control left HELP: $(bin/a5control left HELP)"
+
+for line in "MAX 500" "DEPTH 24" "IDLE 0"; do
+  bin/a5control left $line || fail "a5control left $line"
+done
+
+sleep 1
+[[ $(bin/a5control left) =~ kbit=([0-9]+) ]] && [ "${BASH_REMATCH[1]}" -le 500 ] || fail "MAX 500 did nothing: $(bin/a5control left)"
+out=$(bin/a5control left DEPTH 99) && fail "DEPTH 99 was taken"
+[[ $out == ERR* ]] || fail "DEPTH 99: $out"
+bin/a5control left QUIT || fail "a5control left QUIT"
+wait $L || fail "QUIT ended with an error: $(tail -5 "$W/ctl.log")"
+bin/a5control left STATUS 2> /dev/null && fail "a5control of a link that has ended went well"
+echo "$(( BASE + 7 )) 1" > "$HOME/.local/state/a5tream/right.1"
+bin/a5control right STATUS > /dev/null || fail "the note of a killed one stood in the way"
+rm "$HOME/.local/state/a5tream/right.1"
+bin/a5control right QUIT || fail "a5control right QUIT"
+wait $R
 
 # --finish takes no card, and two of them complete the stores and end by themselves
 shown=$(bin/a5tream left --finish --show)

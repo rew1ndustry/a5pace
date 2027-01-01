@@ -1,4 +1,7 @@
+#include <ctype.h>
+#include <dirent.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include <poll.h>
@@ -8,14 +11,11 @@
 #include <arpa/inet.h>
 #include "ctlclient.h"
 
-// connect to the port named in DIR/ctl; the socket, or -1
-int ctlc_connect( const char *dir )
+// connect to the port that is the first word of a file; the socket, or -1
+static int from_file( const char *path )
   {
-  char p[1200];
   int port = 0, pid = 0;
-  snprintf( p, sizeof p, "%s/ctl", dir );
-
-  FILE *f = fopen( p, "r" );
+  FILE *f = fopen( path, "r" );
   if( ! f )
     return -1;
   if( fscanf( f, "%d %d", &port, &pid ) < 1 )
@@ -41,6 +41,62 @@ int ctlc_connect( const char *dir )
     }
 
   setsockopt( fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one );
+  return fd;
+  }
+
+// connect to the port named in DIR/ctl; the socket, or -1
+int ctlc_connect( const char *dir )
+  {
+  char p[1200];
+  snprintf( p, sizeof p, "%s/ctl", dir );
+  return from_file( p );
+  }
+
+// is a file's name NAME.PID
+static int is_note( const char *file, const char *name )
+  {
+  size_t n = strlen( name );
+  if( strncmp( file, name, n ) || file[n] != '.' || ! file[n + 1] )
+    return 0;
+  for( const char *p = file + n + 1; *p; p++ )
+    if( ! isdigit( (unsigned char)*p ) )
+      return 0;
+  return 1;
+  }
+
+// connect to the a5tream that runs under a name; the socket, -1 none, -2 more than one
+int ctlc_connect_link( const char *name )
+  {
+  const char *home = getenv( "HOME" );
+  char dir[1000], path[1300];
+  int fd = -1;
+  if( ! home || ! *name || strchr( name, '/' ) )
+    return -1;
+
+  snprintf( dir, sizeof dir, "%s/.local/state/a5tream", home );
+  DIR *d = opendir( dir );
+  if( ! d )
+    return -1;
+
+  // one that was killed leaves its note behind, and nothing answers there
+  for( struct dirent *e; ( e = readdir( d ) ); )
+    {
+    if( ! is_note( e->d_name, name ) )
+      continue;
+    snprintf( path, sizeof path, "%s/%s", dir, e->d_name );
+    int one = from_file( path );
+    if( one < 0 )
+      continue;
+    if( fd >= 0 )
+      {
+      close( one );
+      close( fd );
+      fd = -2;
+      break;
+      }
+    fd = one;
+    }
+  closedir( d );
   return fd;
   }
 

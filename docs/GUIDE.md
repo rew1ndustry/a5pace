@@ -107,6 +107,15 @@ a5tream mylink -v
 - If they do, try `--buffer 3000`. You then hear the other side two seconds later, and the line has more time.
 - If someone else needs your line, `--max 1000` keeps the sending under 1000 kbit/s.
 
+While it runs, another terminal can ask for the same figures, or set the limit without stopping:
+
+```
+a5control mylink STATUS
+a5control mylink MAX 1000
+```
+
+`CONTROL.md` has the rest.
+
 Playing very quietly, under about -72 dB, is sent with little detail, though it is kept in full. `--idle 0` turns that off.
 
 ### The recording of both sides

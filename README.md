@@ -28,7 +28,7 @@ The figures, and how they were measured, are in [docs/SOUND.md](docs/SOUND.md).
 - `a5pace` the runner: a pipe (raw s32 stereo 48 kHz on stdin/stdout) or a simulated card, and a control port
 - `a5hell` a terminal shell that fills the window: a map of the loop (an iteration a row, coloured by level), meters, a cursor to mix takes, and a few keys (live/safe, undo, history, export, automix, profile; guide docs/A5HELL-GUIDE.md, how it works docs/SHELL.md)
 - `a5peaks` works out the level of takes that have none yet (older takes, or after a5recover)
-- `a5control` one command to a running aspace (also how a program, or Claude, drives a session without a sound card)
+- `a5control` one command to a running space or a running a5tream link (also how a program, or Claude, drives a session without a sound card): docs/CONTROL.md
 - `a5create` makes a space (seconds, bars, or an audio file); `a5click` makes metronome tracks and `a5import` brings in an audio file as a track, for a space that is closed or running (docs/CREATE.md)
 - `a5recover` after a run that died: finds the takes it left behind and puts them back (docs/RECOVER.md)
 - `a5rebuild` the last resort: checks `session.db` and makes its derived tables and the loop file again from the store (docs/REBUILD.md)

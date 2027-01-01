@@ -509,13 +509,21 @@ static void line_say( Both *b, int client, const char *t )
   say( "%s", t );
   }
 
-// a command from the control port: STATUS, MAX n, DEPTH n, IDLE n, QUIT. the lock is held
+// a command from the control port: STATUS, MAX n, DEPTH n, IDLE n, HELP, QUIT. the lock is held
 static void command( void *user, int client, const char *line )
   {
   Both *b = user;
   int v;
   if( ! strcmp( line, "QUIT" ) )
     stopped = 1;
+  else if( ! strcmp( line, "HELP" ) )
+    {
+    ctl_say( b->net.ctl, client, "STATUS    the figures: in, out and store" );
+    ctl_say( b->net.ctl, client, "MAX n     never send faster than n kbit/s; 0: no limit" );
+    ctl_say( b->net.ctl, client, "DEPTH n   never send more than the top n bits live, 8 to 32" );
+    ctl_say( b->net.ctl, client, "IDLE n    input under n bits for 3 s counts as idle; 0: never" );
+    ctl_say( b->net.ctl, client, "QUIT      stop, and close the store" );
+    }
   else if( ! strcmp( line, "STATUS" ) )
     tell( b, line_ctl, client );
   else if( sscanf( line, "MAX %d", &v ) == 1 && v >= 0 && v <= 1000000 )
@@ -529,7 +537,7 @@ static void command( void *user, int client, const char *line )
     b->o->idle = v;
   else
     {
-    ctl_err( b->net.ctl, client, "STATUS, MAX kbit, DEPTH 8 to 32, IDLE 0 to 32, or QUIT" );
+    ctl_err( b->net.ctl, client, "STATUS, MAX kbit, DEPTH 8 to 32, IDLE 0 to 32, HELP or QUIT" );
     return;
     }
   ctl_ok( b->net.ctl, client );

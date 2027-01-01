@@ -40,7 +40,7 @@ typedef struct
   int finish; /* for both: send nothing, and stop when both stores have everything, whatever the other's input does */
   char role; /* 's' sends, 'h' hears, 'b' both */
   int64_t seconds;
-  char room[100], secret[200], meet[400], stun[200], peer[200], name[32], map[400], store[400];
+  char room[100], secret[200], meet[400], stun[200], peer[200], name[32], map[400], store[400], ctl_file[400];
   } Options;
 
 /* what both sides have */

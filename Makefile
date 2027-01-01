@@ -278,15 +278,15 @@ bin/a5tream-%.sh: tools/a5tream-%.sh
 	install -m 755 $< $@
 
 SCRIPTS = bin/a5tream-run.sh bin/a5tream-setup.sh bin/a5tream-echo.sh
-a5tream: bin/a5tream $(SCRIPTS)
-check-a5tream: bin/a5tream $(SCRIPTS) bin/a5line bin/streamcheck
+a5tream: bin/a5tream bin/a5control $(SCRIPTS)
+check-a5tream: bin/a5tream bin/a5control $(SCRIPTS) bin/a5line bin/streamcheck
 	tests/test_launch.sh
 	tests/test_tream.sh
 	tests/test_duplex.sh
-install-a5tream: bin/a5tream $(SCRIPTS)
+install-a5tream: bin/a5tream bin/a5control $(SCRIPTS)
 	@mkdir -p $(PREFIX)/bin
-	install -m 755 bin/a5tream $(SCRIPTS) $(PREFIX)/bin/
-	@echo "installed a5tream in $(PREFIX)/bin"
+	install -m 755 bin/a5tream bin/a5control $(SCRIPTS) $(PREFIX)/bin/
+	@echo "installed a5tream and a5control in $(PREFIX)/bin"
 bin/test_stream: tests/test_stream.c $(STREAM) build/libaspace.a $(SQL_OBJ)
 	@mkdir -p bin
 	$(CC) $(CFLAGS) $(INC) -o $@ tests/test_stream.c $(STREAM) build/libaspace.a $(SQL_OBJ) $(FLAC_LIBS) $(SQL_LIBS)

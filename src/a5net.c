@@ -239,6 +239,13 @@ void net_open( Net *net, Options *o )
     if( ! net->ctl )
       die( "cannot have that control port" );
     say( "control port %d", port );
+
+    // for a5control, which looks there
+    FILE *f = o->ctl_file[0] ? fopen( o->ctl_file, "w" ) : NULL;
+    if( f )
+      fprintf( f, "%d %d\n", port, (int)getpid() );
+    if( o->ctl_file[0] && ( ! f || fclose( f ) ) )
+      say( "cannot write %s: a5control will not find this", o->ctl_file );
     }
   say( "UDP port %d", net->port );
   }

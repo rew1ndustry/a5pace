@@ -33,7 +33,7 @@ One line each. Written 2026-11-12 so that a later session need not scan the tree
 
 ## Docs
 
-- **Start here:** `GUIDE.md` (musicians and producers), `PROGRAMMERS.md` (programmers), `SOUND.md` (latency and quality: the one place for the figures; change them there).
+- **Start here:** `GUIDE.md` (musicians and producers), `PROGRAMMERS.md` (programmers), `SOUND.md` (latency and quality: the one place for the figures; change them there). `CONTROL.md`: `a5control`, the control port's protocol, and a5tream's commands and figures.
 - a5tream by name: `a5tream-setup.sh NAME`, then `a5tream NAME` (`tools/a5tream-setup.sh`, `a5tream-run.sh`, `tests/test_launch.sh`, `A5TREAM-LAUNCH.md`).
 - An echo to test a5tream against: `tools/a5tream-echo.sh`, in `A5TREAM-LAUNCH.md`.
 - a5tream both ways, with a store on both sides: `A5TREAM-DUPLEX.md` (design), `src/a5both.c`, `a5say.*`, `a5ear.*`, `a5fill.*`, `tests/test_duplex.sh`, `include/a5keep.h` for the store, `a5pack.*` (blocks of sound <-> one packet, and the low bits sent later).

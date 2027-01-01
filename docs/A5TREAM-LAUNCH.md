@@ -23,11 +23,12 @@ Give `none` as one of the two cards to only send, or only hear.
 
 A name is one word: letters, digits, `-` and `_`, at most 64, and not `send`, `hear` or `both`. Spaces are not allowed, in it or in the `name=` and `store=` settings.
 
-The name picks three things, on the machine where it is typed:
+The name picks four things, on the machine where it is typed:
 
 - The settings file, `~/.local/etc/a5tream/NAME.conf`.
 - The store, `~/a5tream/NAME`, unless `store=` or `--store` names another folder. Every run under the name adds to it.
 - The note that `a5tream NAME --stop` looks for.
+- The control port: `a5control NAME STATUS` shows how the link does, and other commands change it while it runs (`CONTROL.md`).
 
 It is **not** what the two ends meet by. That is `room=` and `key=`, from `a5tream.cfg` or the file that `cfg=` names. The other side may use any name of its own, and the same name on two machines may lead to different rooms.
 

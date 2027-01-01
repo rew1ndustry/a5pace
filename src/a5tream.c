@@ -471,7 +471,7 @@ static void sender_care( Sender *s, int64_t now )
     }
   }
 
-// a command from the control port: STATUS, MAX n, DEPTH n, QUIT
+// a command from the control port: STATUS, MAX n, DEPTH n, HELP, QUIT
 static void sender_command( void *user, int client, const char *line )
   {
   Sender *s = user;
@@ -479,6 +479,13 @@ static void sender_command( void *user, int client, const char *line )
   int v;
   if( ! strcmp( line, "QUIT" ) )
     stopped = 1;
+  else if( ! strcmp( line, "HELP" ) )
+    {
+    ctl_say( c, client, "STATUS    the figures, and a line for each listener" );
+    ctl_say( c, client, "MAX n     never faster than n kbit/s to each listener; 0: no limit" );
+    ctl_say( c, client, "DEPTH n   never more than the top n bits, 8 to 32" );
+    ctl_say( c, client, "QUIT      stop" );
+    }
   else if( sscanf( line, "MAX %d", &v ) == 1 && v >= 0 && v <= 1000000 )
     {
     s->o->max = v;
@@ -856,13 +863,18 @@ static void counts( Listener *l, char *t, size_t n )
       a5jit_buffer( l->jit ), l->bits, l->rtt, l->locked );
   }
 
-// a command from the control port: STATUS, QUIT. the lock is held
+// a command from the control port: STATUS, HELP, QUIT. the lock is held
 static void listener_command( void *user, int client, const char *line )
   {
   Listener *l = user;
   char t[600];
   if( ! strcmp( line, "QUIT" ) )
     stopped = 1;
+  else if( ! strcmp( line, "HELP" ) )
+    {
+    ctl_say( l->net.ctl, client, "STATUS    the figures" );
+    ctl_say( l->net.ctl, client, "QUIT      stop" );
+    }
   else if( ! strcmp( line, "STATUS" ) )
     {
     counts( l, t, sizeof t );
@@ -874,7 +886,7 @@ static void listener_command( void *user, int client, const char *line )
     }
   else
     {
-    ctl_err( l->net.ctl, client, "STATUS or QUIT" );
+    ctl_err( l->net.ctl, client, "STATUS, HELP or QUIT" );
     return;
     }
   ctl_ok( l->net.ctl, client );
@@ -996,7 +1008,8 @@ static const char USAGE[] =
     "  --port N            our UDP port (default: any)\n"
     "  --name NAME         what the others see\n"
     "  --config FILE       settings: lines of room=, key=, meet=, stun=, name= (default ~/.local/etc/a5tream.cfg)\n"
-    "  --ctl PORT          a control port on this machine (1: any free one): STATUS, QUIT, and for send MAX, DEPTH\n"
+    "  --ctl PORT          a control port on this machine (1: any free one). HELP lists its commands\n"
+    "  --ctl-file FILE     write the control port there, and our process number: a5control NAME looks for it\n"
     "  -v                  a line of figures every second\n"
     "send:\n"
     "  --max KBIT          never faster than this, for each listener (default: no limit)\n"
@@ -1197,6 +1210,8 @@ int main( int argc, char **argv )
       o.port = number( a, v, 0, 65535 );
     else if( ! strcmp( a, "--ctl" ) )
       o.ctl = number( a, v, 0, 65535 );
+    else if( ! strcmp( a, "--ctl-file" ) )
+      snprintf( o.ctl_file, sizeof o.ctl_file, "%s", v );
     else if( ! strcmp( a, "--max" ) )
       o.max = number( a, v, 0, 1000000 );
     else if( ! strcmp( a, "--start" ) )

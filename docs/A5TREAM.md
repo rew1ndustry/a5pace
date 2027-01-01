@@ -64,7 +64,7 @@ The sender measures each line, and sends as many bits as fit. Bits are counted d
 - A line that is cut for a moment says nothing about its speed: the sender holds everything back until the listener is heard again, and goes on as fast as before.
 - Loss that stays when less is sent is a poor radio, not a full line: the sender keeps its speed and sends the lost pieces again.
 
-To try it by hand, open a control port with `--ctl 47310` and send it a line:
+To try it by hand with a link that was started by name, use `a5control NAME COMMAND`. `CONTROL.md` has all commands and figures. The main ones:
 
 - `STATUS` shows each listener: kbit/s, bits, how long packets are held up, loss.
 - `MAX 500` allows no more than 500 kbit/s to each listener. `MAX 0` takes the limit away.
