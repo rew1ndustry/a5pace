@@ -57,7 +57,7 @@ bin/embed: examples/embed.c build/libaspace.a $(SQL_OBJ)
 	@mkdir -p bin
 	$(CC) $(CFLAGS) $(INC) $(SQL_CFLAGS) $(CODEC_CFLAGS) -o $@ examples/embed.c build/libaspace.a $(SQL_OBJ) $(FLAC_LIBS) $(SQL_LIBS)
 
-all: bin/embed bin/a5tream bin/a5tream-run.sh bin/a5tream-setup.sh bin/a5line bin/streamcheck bin/a5web bin/a5create bin/a5click bin/a5export bin/a5import bin/a5recover bin/a5rebuild bin/a5peaks bin/a5tune bin/gateprobe bin/a5pace bin/a5control bin/a5hell bin/aspflac bin/aspstore bin/asptank bin/test_store bin/test_tank bin/test_sync bin/test_core bin/test_job bin/test_mix bin/test_gate bin/test_codec bin/test_takefile bin/test_keeper
+all: bin/embed bin/a5tream bin/a5tream-run.sh bin/a5tream-setup.sh bin/a5tream-echo.sh bin/a5line bin/streamcheck bin/a5web bin/a5create bin/a5click bin/a5export bin/a5import bin/a5recover bin/a5rebuild bin/a5peaks bin/a5tune bin/gateprobe bin/a5pace bin/a5control bin/a5hell bin/aspflac bin/aspstore bin/asptank bin/test_store bin/test_tank bin/test_sync bin/test_core bin/test_job bin/test_mix bin/test_gate bin/test_codec bin/test_takefile bin/test_keeper
 
 $(FLACLIB):
 	cmake -S $(FLACDIR) -B build/flac -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DWITH_OGG=OFF \
@@ -277,7 +277,7 @@ bin/a5tream-%.sh: tools/a5tream-%.sh
 	@mkdir -p bin
 	install -m 755 $< $@
 
-SCRIPTS = bin/a5tream-run.sh bin/a5tream-setup.sh
+SCRIPTS = bin/a5tream-run.sh bin/a5tream-setup.sh bin/a5tream-echo.sh
 a5tream: bin/a5tream $(SCRIPTS)
 check-a5tream: bin/a5tream $(SCRIPTS) bin/a5line bin/streamcheck
 	tests/test_launch.sh
@@ -340,13 +340,13 @@ check-san: $(SAN_UNIT:%=bin/san/%) bin/san/test_faults
 
 gate-diff:
 	tests/gate_diff.sh $(FILES)
-install: bin/a5tream bin/a5web bin/a5pace bin/a5control bin/a5hell bin/a5tune bin/a5create bin/a5click bin/a5export bin/a5import bin/a5recover bin/a5rebuild bin/a5peaks bin/aspflac bin/a5tream-run.sh bin/a5tream-setup.sh
+install: bin/a5tream bin/a5web bin/a5pace bin/a5control bin/a5hell bin/a5tune bin/a5create bin/a5click bin/a5export bin/a5import bin/a5recover bin/a5rebuild bin/a5peaks bin/aspflac bin/a5tream-run.sh bin/a5tream-setup.sh bin/a5tream-echo.sh
 	@mkdir -p $(PREFIX)/bin
 	install -m 755 bin/a5pace bin/a5control bin/a5hell bin/a5web bin/a5tream $(PREFIX)/bin/
 	@if [ -x bin/a5sdl ]; then install -m 755 bin/a5sdl $(PREFIX)/bin/; fi
 	@mkdir -p $(PREFIX)/etc/a5web
 	install -m 644 web/index.html web/a5web.js $(PREFIX)/etc/a5web/
-	install -m 755 tools/a5card tools/a5doctor tools/a5play tools/a5cal tools/a5start tools/a5live bin/a5tream-run.sh bin/a5tream-setup.sh $(PREFIX)/bin/
+	install -m 755 tools/a5card tools/a5doctor tools/a5play tools/a5cal tools/a5start tools/a5live bin/a5tream-run.sh bin/a5tream-setup.sh bin/a5tream-echo.sh $(PREFIX)/bin/
 	install -m 755 bin/a5tune bin/a5create bin/a5click bin/a5export bin/a5import bin/a5recover bin/a5rebuild bin/a5peaks $(PREFIX)/bin/
 	install -m 755 bin/aspflac $(PREFIX)/bin/a5flac
 	install -m 755 tools/ur22c tools/a5ur22c.a5p $(PREFIX)/bin/

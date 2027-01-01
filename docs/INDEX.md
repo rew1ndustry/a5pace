@@ -34,6 +34,7 @@ One line each. Written 2026-11-12 so that a later session need not scan the tree
 ## Docs
 
 - a5tream by name: `a5tream-setup.sh NAME`, then `a5tream NAME` (`tools/a5tream-setup.sh`, `a5tream-run.sh`, `tests/test_launch.sh`, `A5TREAM-LAUNCH.md`).
+- An echo to test a5tream against: `tools/a5tream-echo.sh`, in `A5TREAM-LAUNCH.md`.
 - a5tream both ways, with a store on both sides: `A5TREAM-DUPLEX.md` (design), `src/a5both.c`, `a5say.*`, `a5ear.*`, `a5fill.*`, `tests/test_duplex.sh`, `include/a5keep.h` for the store, `a5pack.*` (blocks of sound <-> one packet, and the low bits sent later).
 - Start: `DESIGN-NOTES.md` (firm design), `TODO.md`, `POLISH-PLAN.md` (the review's remaining work, one item per thread), `A5TREAM-PLAN.md` (several players: the agreed design and its items), `SHELL.md`, `DATA.md`, `STORE-DESIGN.md`, `EDGE.md`, `GUI.md`.
 - Users: `A5TREAM-START.md` (a new machine, from clone to sound), `A5TREAM.md` (live sound over the network), `A5HELL-GUIDE.md`, `A5WEB.md`, `CREATE.md`, `EXPORT.md`, `CALIBRATION.md`, `PROFILES.md`, `RECOVER.md`, `REBUILD.md`. Platforms: `PORTABILITY.md`, `CUBIE.md`. History: `LESSONS.md`, `A5HELL-PLAN.md`. `NAMING.md` the name rules. `COMPING.md` comping takes into solos and remainder tracks: the method and its prototype in `tools/comping/`.
