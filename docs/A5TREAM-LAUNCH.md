@@ -76,7 +76,9 @@ arecord -D plughw:CARD=Device -q -t raw -f S32_LE -r 48000 -c 2 --buffer-time=50
 - Two named links to each other on one machine, through Linux's virtual loopback card (`snd-aloop`), stopped with Ctrl-C.
 - Setup and the busy-card message on the same virtual card, and opening a mainboard codec for playing.
 
-Not tried: a UR22C, and these scripts between two machines.
+- Setup with a USB headset with a mono microphone, and then `a5tream headset` on that machine with a second machine at the other end: 20 s of test sound went there, through the headset and back, with no gap.
+
+Not tried: a UR22C, and a card started by name at both ends at once.
 
 ## For developers
 
