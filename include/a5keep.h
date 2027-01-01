@@ -87,8 +87,10 @@ void a5keep_close( A5Keep *k );
 /* the names of the runs held, in any order. returns how many there are, and fills in no more than most */
 int a5keep_runs( A5Keep *k, A5KeepName *list, int most );
 
-/* find a run; make: begin it if it is not there. a run read back from disk has its rows checked against their crc, at
-   the latest when the block is first read. the pointer is good until a5keep_close. NULL if it is not there, or could
+/* find a run; make: begin it if it is not there. a run that was cut off is read through and checked, which takes a
+   second or more for an hour of sound: never call this from the thread that carries live sound. in a closed run a
+   damaged block is found when it is read, and until then counts as held. a run has no more than 2^25 blocks (31
+   hours). each open run holds two files. the pointer is good until a5keep_close. NULL if it is not there, or could
    not be made */
 A5KeepRun *a5keep_run( A5Keep *k, const A5KeepName *name, int make );
 
@@ -110,11 +112,12 @@ int a5keep_get( A5KeepRun *r, uint32_t first, int n, int32_t *pcm, int *level, u
    the last one held is missing too. returns how many spans were filled in, at most `most`. it reads memory only */
 int a5keep_lacks( A5KeepRun *r, uint32_t first, uint32_t end, A5KeepSpan *list, int most );
 
-/* the run has ended and has this many blocks. it cannot be opened again. 0 ok; -1 if it is closed already with
-   another number */
+/* the run has ended and has this many blocks. it still takes blocks before its end, and forgets any held past it. it
+   cannot be made open again. 0 ok; -1 if it is closed already with another number */
 int a5keep_end( A5KeepRun *r, uint32_t blocks );
 
-/* wait until all that was queued before this call is flushed to the disk, rows too. 0 ok, -1 a disk fault */
+/* wait until all that was queued before this call is flushed to the disk, rows too. 0 ok, -1 if there has been any disk
+   fault since the store was opened */
 int a5keep_sync( A5Keep *k );
 
 /* how a run stands, and what has gone wrong since the store was opened */
