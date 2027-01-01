@@ -17,7 +17,19 @@ Both sides need the same room and password in `~/.local/etc/a5tream.cfg` (see `A
 
 `a5tream-setup.sh NAME` lists the sound cards, tries the one you choose, shows the level while you speak, measures the hiss, and asks how to reach the other side. It plays nothing. Run it again with the same name to change something: return keeps what is there.
 
-A name has letters, digits, `-` and `_`, and is not `send`, `hear` or `both`.
+## Names
+
+A name is one word: letters, digits, `-` and `_`, at most 64, and not `send`, `hear` or `both`. Spaces are not allowed, in it or in the `name=` and `store=` settings.
+
+The name picks three things, on the machine where it is typed:
+
+- The settings file, `~/.local/etc/a5tream/NAME.conf`.
+- The store, `~/a5tream/NAME`, unless `store=` or `--store` names another folder. Every run under the name adds to it.
+- The note that `a5tream NAME --stop` looks for.
+
+It is **not** what the two ends meet by. That is `room=` and `key=`, from `a5tream.cfg` or the file that `cfg=` names. The other side may use any name of its own, and the same name on two machines may lead to different rooms.
+
+Two settings files must not share a store while both run: a store takes one program at a time.
 
 Give `none` as one of the two cards to only send, or only hear.
 

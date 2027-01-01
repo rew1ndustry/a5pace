@@ -253,7 +253,9 @@ setup() {
   local name=${1:-}
   local file
 
-  good_name "$name" || die "usage: a5tream-setup.sh NAME (letters, digits, - and _; not send, hear or both)"
+  # a name with a space comes as two words, and the first alone must not be taken for it
+  [ $# = 1 ] && good_name "$name" ||
+    die "usage: a5tream-setup.sh NAME (one word: letters, digits, - and _; not send, hear or both)"
 
   # without somebody to ask there is nothing to do. the tests answer through a pipe
   [ -t 0 ] || [ "${A5TREAM_ASK:-}" = pipe ] || die "a5tream-setup.sh needs a terminal"
