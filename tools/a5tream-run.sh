@@ -95,6 +95,9 @@ good_value() {
     port)
       within "$value" 0 65535
       ;;
+    name | store)
+      [[ $value != *[[:space:]]* ]]
+      ;;
     before)
       [ "$value" = ur22c-loopback-off ]
       ;;

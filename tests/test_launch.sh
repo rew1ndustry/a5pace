@@ -62,12 +62,12 @@ refused() {
 }
 
 # the command line that comes of a file, and options that follow the name
-conf full "# a comment" "rec=hw:CARD=Fake" "play=plughw:CARD=Fake,DEV=1" from=left card_ms=200 max=900 "store=~/s x" \
+conf full "# a comment" "rec=hw:CARD=Fake" "play=plughw:CARD=Fake,DEV=1" from=left card_ms=200 max=900 "store=~/sx" \
   peer=h:1 port=2
 shown=$("$ROOT/bin/a5tream" full --show --max 5)
 
 for want in "arecord -D hw:CARD=Fake" "--buffer-time=200000" "a5tream both --card --from left --max 900" \
-            "--peer h:1 --port 2" "--store $HOME/s\\ x --max 5" "aplay -D plughw:CARD=Fake\\,DEV=1"; do
+            "--peer h:1 --port 2" "--store $HOME/sx --max 5" "aplay -D plughw:CARD=Fake\\,DEV=1"; do
   [[ $shown == *"$want"* ]] || fail "--show lacks '$want': $shown"
 done
 
@@ -87,6 +87,19 @@ conf bad4 "before=rm -rf x" "rec=hw:0"
 refused bad4 "cannot be"
 conf bad5 "from=left"
 refused bad5 "names no card"
+
+# no spaces in names
+for line in "name=my link" "store=$W/s x"; do
+  conf spaced "rec=hw:0" "$line"
+  refused spaced "cannot be"
+done
+
+if A5TREAM_ASK=pipe timeout 10 bin/a5tream-setup.sh my link < /dev/null > "$W/spaced.log" 2>&1; then
+  fail "setup took a name with a space"
+fi
+
+grep -q 'one word' "$W/spaced.log" || fail "setup of a spaced name: $(cat "$W/spaced.log")"
+[ ! -e "$ETC/a5tream/my.conf" ] || fail "setup saved half a name"
 
 # numbers a5tream would not take are refused before anything starts
 for line in idle=33 depth=4 buffer=100 most=20000 port=70000 card_ms=0; do
