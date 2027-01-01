@@ -1017,7 +1017,8 @@ static const char USAGE[] =
     "                      line (default 20, about -72 dB. 0: never)\n"
     "  --until-full        stop when both inputs have ended and both stores have everything\n"
     "\n"
-    "  --map FILE          write what each tick was: its place, play gap hold wait or bad, and the sender's tick\n";
+    "  --map FILE          write what each tick was: its place, play gap hold wait or bad, and the sender's tick\n"
+    "                      both: and how many of its 60 blocks were missing\n";
 
 // one setting, by name. 0 if there is none of that name
 static int setting( Options *o, const char *name, const char *value )

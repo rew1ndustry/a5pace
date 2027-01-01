@@ -1,6 +1,6 @@
 # a5tream both ways, with a store
 
-Agreed with James on 2026-12-31. Branch `a5tream-duplex`. `a5tream both` runs and is tested on one machine, over simulated lines. It is not installed, and has not been on a real network or with a sound card yet.
+Agreed with James on 2026-12-31. Branch `a5tream-duplex`. `a5tream both` runs, and was tried on 2026-12-31 with test sound between two machines: 60 s both ways over the home network and over a satellite line with no gaps, and then on that line at 1000 kbit/s, with one side frozen for 4 s, killed and started again. Each time both stores ended the same. It is not installed yet, and has not been tried with sound cards, or for hours.
 
 ```
 a5tream both --store DIR [options] < sound > sound

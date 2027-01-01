@@ -73,6 +73,7 @@ struct A5Fill
   int64_t past;
   Theirs *their;
   int theirs, full;
+  unsigned news; /* counts what we are told of the other side's runs, so that `full` is never said of an older state */
 
   /* what we ask for */
   uint32_t batch;
@@ -312,6 +313,7 @@ static void ask( A5Fill *f, int all_open )
     f->asking = 0;
     }
   int go = f->with && f->who_known && ! f->asking, n = f->theirs;
+  unsigned news = f->news;
   unsigned char who[16];
   memcpy( who, f->who, 16 );
   pthread_mutex_unlock( &f->m );
@@ -356,7 +358,7 @@ static void ask( A5Fill *f, int all_open )
     }
 
   pthread_mutex_lock( &f->m );
-  f->full = ! missing && all_open && known >= f->other_runs;
+  f->full = ! missing && all_open && known >= f->other_runs && news == f->news;
   pthread_mutex_unlock( &f->m );
   }
 
@@ -663,6 +665,7 @@ void a5fill_with( A5Fill *f, const unsigned char run[8] )
     memcpy( f->live, run, 8 );
     f->with = 1;
     f->who_known = f->other_flags = f->other_runs = f->full = 0;
+    f->news++;
     f->past = -1;
     f->asking = f->done = 0;
     f->job = 0;
@@ -694,6 +697,11 @@ static void on_runs( A5Fill *f, const unsigned char *b, size_t n )
     return;
     }
   memcpy( f->who, b + 1, 16 );
+  if( ( b[17] ^ f->other_flags ) & 1 || ! f->who_known || f->other_runs != ( b[22] | b[23] << 8 ) )
+    {
+    f->news++;
+    f->full = 0;
+    }
   f->other_flags = b[17];
   f->other_runs = b[22] | b[23] << 8;
   Theirs *t = theirs( f, f->live );
