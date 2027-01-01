@@ -114,6 +114,8 @@ Playing very quietly, under about -72 dB, is sent with little detail, though it 
 With two cards chosen, a link keeps your sound and the other side's in `~/a5tream/mylink`, at full quality, and fills in afterwards what the line could not carry live.
 
 - If you stop before both sides have everything, the link says `NOT COMPLETE`. Later, with the other side running, `a5tream mylink --finish` fills in the rest, without sound (`A5TREAM-LAUNCH.md`).
+- Each side's recording begins when that side starts, not when the other joins. Start at 12:00, and someone who joins at 13:00 still gets your sound from 12:00, once the line has carried it.
+- **So what you say or play while you are alone reaches whoever joins**, and so does everything from earlier times under the same name. Use a separate name, and so a separate store, for each person, and start only when you want to be recorded.
 - It takes 2.8 GB an hour, and nothing is ever removed for you.
 - After a crash or a power cut, start the same link again. It goes on filling in, and about the last second can be lost.
 
@@ -157,7 +159,7 @@ It must be wav or flac at 48 kHz, mono or stereo.
 sox -t raw -e signed -b 32 -L -r 48000 -c 2 RUN.s32 RUN.wav
 ```
 
-- The two sides are separate files, each timed by its own sound card. They have no common start mark, so line them up by ear, on a clap for example. Over a long recording they drift apart slightly: with the one headset we measured, about 60 ms an hour.
+- The two sides are separate files, each timed by its own sound card. They begin when each side was started. The owner's own `.map` file holds the computer's time of that, to the second (`include/a5keep.h`), which brings them close. Then line them up by ear, on a clap for example. Over a long recording they drift apart slightly: with the one headset we measured, about 60 ms an hour.
 
 ## If something is wrong
 
