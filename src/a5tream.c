@@ -36,65 +36,18 @@
 #include <unistd.h>
 #include "a5chunk.h"
 #include "a5jit.h"
-#include "a5meet.h"
+#include "a5net.h"
 #include "a5rate.h"
-#include "a5seal.h"
-#include "ctlsrv.h"
 #include "plat.h"
 
-#define TICK_BYTES ( ASP_TICK * A5CHUNK_CH * 4 )
-#define TICK_MS 200
-#define HEAD 20
-#define PACKET 1400
 #define DATA_HEAD 34
 #define HEARERS 16
 #define KEPT 64 /* coded ticks kept for sending again */
 #define QUEUE 8192 /* pieces */
 #define SOURCE 16 /* ticks between the reader and the network */
 #define WANTS 40
-#define KNOWN 64
 #define MARGIN_MS 200 /* a tick should be there this long before it is due */
 #define HUSH_MS 300   /* no report for so long: the line is cut */
-
-enum
-  {
-  HELLO = 1,
-  REPORT,
-  DATA,
-  BYE,
-  KEEP
-  };
-
-typedef struct
-  {
-  int send, port, ctl, max, start, depth, buffer, most, card, verbose, far, from;
-  int64_t seconds;
-  char room[100], secret[200], meet[400], stun[200], peer[200], name[32], map[400];
-  } Options;
-
-/* what both sides have */
-typedef struct
-  {
-  int fd, port, far;
-  unsigned char id[8], room_key[A5SEAL_KEY], key[A5SEAL_KEY];
-  uint64_t number;
-  A5Meet *meet;
-  struct sockaddr_in peer, stun;
-  unsigned char stun_id[12];
-  int64_t stun_at, meet_at, hello_at;
-  A5MeetPeer other[A5MEET_PEERS];
-  int others;
-
-  struct
-    {
-    unsigned char id[8], key[A5SEAL_KEY];
-    uint64_t number;
-    int used;
-    } known[KNOWN];
-
-  int known_at;
-  CtlSrv *ctl;
-  } Net;
 
 typedef struct
   {
@@ -173,227 +126,11 @@ typedef struct
   int have_way, rtt, bits, bad, stop;
   } Listener;
 
-static volatile sig_atomic_t stopped;
-
 // a signal to stop
 static void on_signal( int s )
   {
   (void)s;
   stopped = 1;
-  }
-
-// ms since some moment
-static int64_t now_ms( void )
-  {
-  struct timespec t;
-  clock_gettime( CLOCK_MONOTONIC, &t );
-  return t.tv_sec * (int64_t)1000 + t.tv_nsec / 1000000;
-  }
-
-// a line to the player
-static void say( const char *form, ... )
-  {
-  char b[600];
-  va_list ap;
-  va_start( ap, form );
-  vsnprintf( b, sizeof b, form, ap );
-  va_end( ap );
-  fprintf( stderr, "a5tream: %s\n", b );
-  }
-
-// a fault that ends the program
-static void die( const char *why )
-  {
-  say( "%s", why );
-  exit( 2 );
-  }
-
-/* ------------------------------------------------------------------ packets */
-
-// an address that is not of the open internet: our own networks, and those of providers who share addresses
-static int is_near( const struct sockaddr_in *a )
-  {
-  uint32_t ip = ntohl( a->sin_addr.s_addr );
-  return ip >> 24 == 10 || ip >> 24 == 127 || ip >> 20 == 0xac1 || ip >> 16 == 0xc0a8 || ip >> 16 == 0xa9fe ||
-         ip >> 22 == 0x191;
-  }
-
-// seal and send. body has room for HEAD in front of it and the proof behind
-static void put( Net *net, const struct sockaddr_in *to, unsigned char *packet, size_t n )
-  {
-  memcpy( packet, "a5T1", 4 );
-  memcpy( packet + 4, net->id, 8 );
-  asp_st64( packet + 12, ++net->number );
-  a5seal_lock( net->key, net->number, packet, HEAD, packet + HEAD, n, packet + HEAD + n );
-  sendto( net->fd, packet, HEAD + n + A5SEAL_TAG, 0, (const struct sockaddr *)to, sizeof *to );
-  }
-
-// the place kept for a program's key, worked out the first time it is seen
-static int known( Net *net, const unsigned char *id )
-  {
-  for( int i = 0; i < KNOWN; i++ )
-    if( net->known[i].used && ! memcmp( net->known[i].id, id, 8 ) )
-      return i;
-  return -1;
-  }
-
-// the answer of a STUN server: where it saw us (RFC 5389)
-static void stun_reply( Net *net, const unsigned char *p, size_t n )
-  {
-  if( n < 20 || p[0] != 1 || p[1] != 1 || memcmp( p + 8, net->stun_id, 12 ) )
-    return;
-  for( size_t i = 20; i + 4 <= n; )
-    {
-    unsigned type = p[i] << 8 | p[i + 1], len = p[i + 2] << 8 | p[i + 3];
-    if( type == 0x0020 && len >= 8 && i + 12 <= n && p[i + 5] == 1 )
-      {
-      struct sockaddr_in a;
-      unsigned char b[6];
-      static const unsigned char cookie[4] = { 0x21, 0x12, 0xa4, 0x42 };
-      for( int k = 0; k < 2; k++ )
-        b[k] = p[i + 6 + k] ^ cookie[k];
-      for( int k = 0; k < 4; k++ )
-        b[2 + k] = p[i + 8 + k] ^ cookie[k];
-      memset( &a, 0, sizeof a );
-      a.sin_family = AF_INET;
-      memcpy( &a.sin_port, b, 2 );
-      memcpy( &a.sin_addr, b + 2, 4 );
-      if( net->meet )
-        a5meet_seen( net->meet, &a );
-      return;
-      }
-    i += 4 + ( ( len + 3 ) & ~3u );
-    }
-  }
-
-// one good packet: its body is at p + HEAD. returns the body's length, 0 for nothing of use, -1 when there are no more
-static int take( Net *net, unsigned char *p, size_t most, struct sockaddr_in *from )
-  {
-  socklen_t len = sizeof *from;
-  ssize_t n = recvfrom( net->fd, p, most, 0, (struct sockaddr *)from, &len );
-  if( n < 0 )
-    return errno == EAGAIN || errno == EWOULDBLOCK ? -1 : 0;
-  if( n >= 20 && p[4] == 0x21 && p[5] == 0x12 && p[6] == 0xa4 && p[7] == 0x42 )
-    {
-    stun_reply( net, p, (size_t)n );
-    return 0;
-    }
-  if( net->far && is_near( from ) )
-    return 0;
-  if( n < HEAD + 1 + A5SEAL_TAG || memcmp( p, "a5T1", 4 ) || ! memcmp( p + 4, net->id, 8 ) )
-    return 0;
-
-  int k = known( net, p + 4 ), body = (int)n - HEAD - A5SEAL_TAG;
-  unsigned char key[A5SEAL_KEY];
-  if( k >= 0 )
-    memcpy( key, net->known[k].key, sizeof key );
-  else
-    a5seal_sub( net->room_key, "packet", p + 4, 8, key );
-  uint64_t number = asp_ld64( p + 12 );
-  if( a5seal_open( key, number, p, HEAD, p + HEAD, (size_t)body, p + HEAD + body ) )
-    return 0;
-
-  // remembered only now that it has proved itself
-  if( k < 0 )
-    {
-    k = net->known_at;
-    net->known_at = ( k + 1 ) % KNOWN;
-    memcpy( net->known[k].id, p + 4, 8 );
-    memcpy( net->known[k].key, key, sizeof key );
-    net->known[k].used = 1;
-    net->known[k].number = 0;
-    }
-
-  // sound may come out of order. anything else that is older than the last is a copy, or no longer true
-  if( p[HEAD] != DATA )
-    {
-    if( number <= net->known[k].number )
-      return 0;
-    net->known[k].number = number;
-    }
-  return body;
-  }
-
-// "I am here"
-static void hello( Net *net, const struct sockaddr_in *to, char role, const unsigned char *whom )
-  {
-  unsigned char p[HEAD + 10 + A5SEAL_TAG];
-  if( net->far && is_near( to ) )
-    return;
-  p[HEAD] = HELLO;
-  p[HEAD + 1] = (unsigned char)role;
-  if( whom )
-    memcpy( p + HEAD + 2, whom, 8 );
-  else
-    memset( p + HEAD + 2, 0, 8 );
-  put( net, to, p, 10 );
-  }
-
-// open the socket, make the keys, and find out who is about
-static void net_open( Net *net, Options *o )
-  {
-  memset( net, 0, sizeof *net );
-  net->fd = socket( AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0 );
-  int big = 4 << 20;
-  setsockopt( net->fd, SOL_SOCKET, SO_RCVBUF, &big, sizeof big );
-  setsockopt( net->fd, SOL_SOCKET, SO_SNDBUF, &big, sizeof big );
-
-  struct sockaddr_in a;
-  socklen_t n = sizeof a;
-  memset( &a, 0, sizeof a );
-  a.sin_family = AF_INET;
-  a.sin_port = htons( (unsigned short)o->port );
-  if( net->fd < 0 || bind( net->fd, (struct sockaddr *)&a, sizeof a ) )
-    die( "cannot have that UDP port" );
-  getsockname( net->fd, (struct sockaddr *)&a, &n );
-  net->port = ntohs( a.sin_port );
-  net->far = o->far;
-
-  if( a5seal_random( net->id, 8 ) || a5seal_random( net->stun_id, 12 ) )
-    die( "no random numbers" );
-  a5seal_room( o->room, o->secret, net->room_key );
-  a5seal_sub( net->room_key, "packet", net->id, 8, net->key );
-
-  if( o->peer[0] && a5meet_find( o->peer, &net->peer ) )
-    die( "cannot find the address given with --peer" );
-  if( o->stun[0] && a5meet_find( o->stun, &net->stun ) )
-    say( "cannot find the STUN server: going on without it" );
-  if( o->meet[0] )
-    {
-    char id[17];
-    for( int i = 0; i < 8; i++ )
-      sprintf( id + 2 * i, "%02x", net->id[i] );
-    net->meet = a5meet_open( o->meet, net->room_key, id, o->send ? 's' : 'h', o->name, net->port );
-    if( ! net->meet )
-      die( "the meeting page must be http://host/path" );
-    }
-
-  if( o->ctl )
-    {
-    int port = 0;
-    net->ctl = ctl_open( o->ctl > 1 ? o->ctl : 0, &port );
-    if( ! net->ctl )
-      die( "cannot have that control port" );
-    say( "control port %d", port );
-    }
-  say( "UDP port %d", net->port );
-  }
-
-// now and then: the STUN question, and what the meeting page knows
-static void net_care( Net *net, int64_t now )
-  {
-  if( net->stun.sin_port && net->meet && now >= net->stun_at )
-    {
-    unsigned char q[20] = { 0, 1, 0, 0, 0x21, 0x12, 0xa4, 0x42 };
-    memcpy( q + 8, net->stun_id, 12 );
-    sendto( net->fd, q, 20, 0, (struct sockaddr *)&net->stun, sizeof net->stun );
-    net->stun_at = now + 20000;
-    }
-  if( net->meet && now >= net->meet_at )
-    {
-    net->others = a5meet_peers( net->meet, net->other, A5MEET_PEERS );
-    net->meet_at = now + 250;
-    }
   }
 
 /* ------------------------------------------------------------------ the sender */
@@ -540,7 +277,7 @@ static size_t send_piece( Sender *s, Hearer *h, const Piece *p, int again, int64
   asp_st32( d + 26, (uint32_t)c->len );
   asp_st32( d + 30, c->crc );
   memcpy( d + DATA_HEAD, c->data + (size_t)p->piece * A5JIT_PIECE, n );
-  put( &s->net, &h->at, b, DATA_HEAD + n );
+  net_put( &s->net, &h->at, b, DATA_HEAD + n );
   return HEAD + DATA_HEAD + n + A5SEAL_TAG;
   }
 
@@ -669,7 +406,7 @@ static void sender_take( Sender *s, int64_t now )
   unsigned char p[2048];
   struct sockaddr_in from;
   int n;
-  while( ( n = take( &s->net, p, sizeof p, &from ) ) >= 0 )
+  while( ( n = net_take( &s->net, p, sizeof p, &from ) ) >= 0 )
     {
     const unsigned char *d = p + HEAD;
     if( n >= 10 && d[0] == HELLO && d[1] == 'h' )
@@ -677,7 +414,7 @@ static void sender_take( Sender *s, int64_t now )
       // it knows our id, so this is no old copy
       if( ! memcmp( d + 2, s->net.id, 8 ) )
         awake( s, p + 4, &from, now );
-      hello( &s->net, &from, 's', p + 4 );
+      net_hello( &s->net, &from, 's', p + 4 );
       }
     else if( n && d[0] == REPORT )
       on_report( s, d, n, p + 4, &from, now );
@@ -705,7 +442,7 @@ static void sender_care( Sender *s, int64_t now )
       {
       unsigned char b[HEAD + 1 + A5SEAL_TAG];
       b[HEAD] = KEEP;
-      put( &s->net, &h->at, b, 1 );
+      net_put( &s->net, &h->at, b, 1 );
       h->said = now;
       }
     awake_n += h->awake;
@@ -717,7 +454,7 @@ static void sender_care( Sender *s, int64_t now )
   if( s->net.meet )
     a5meet_every( s->net.meet, awake_n ? 5000 : 3000 );
   if( s->net.peer.sin_port && ! awake_n )
-    hello( &s->net, &s->net.peer, 's', NULL );
+    net_hello( &s->net, &s->net.peer, 's', NULL );
 
   for( int i = 0; i < s->net.others; i++ )
     {
@@ -730,7 +467,7 @@ static void sender_care( Sender *s, int64_t now )
     if( o->role != 'h' || ( h && h->awake ) )
       continue;
     for( int k = 0; k < o->n; k++ )
-      hello( &s->net, o->at + k, 's', id );
+      net_hello( &s->net, o->at + k, 's', id );
     }
   }
 
@@ -789,22 +526,6 @@ static void sender_status( Sender *s )
            "%lld",
            h->id[0], h->id[1], (int)( h->rate.rate / 125 ), h->rate.depth, h->rate.held, h->rate.lost,
            h->fresh.bytes + h->again.bytes, h->rate.cuts, (long long)h->skipped, (long long)h->resent );
-    }
-  }
-
-// wait until a moment, given in ns from a start. a signal ends the wait
-static void until( const struct timespec *from, int64_t ns )
-  {
-  struct timespec t = *from;
-  t.tv_sec += ns / 1000000000;
-  t.tv_nsec += ns % 1000000000;
-  if( t.tv_nsec >= 1000000000 )
-    {
-    t.tv_sec++;
-    t.tv_nsec -= 1000000000;
-    }
-  while( ! stopped && clock_nanosleep( CLOCK_MONOTONIC, TIMER_ABSTIME, &t, NULL ) == EINTR )
-    {
     }
   }
 
@@ -871,7 +592,7 @@ static void goodbye( Sender *s )
       unsigned char b[HEAD + 5 + A5SEAL_TAG];
       b[HEAD] = BYE;
       asp_st32( b + HEAD + 1, s->ticks );
-      put( &s->net, &s->h[i].at, b, 5 );
+      net_put( &s->net, &s->h[i].at, b, 5 );
       }
   }
 
@@ -1060,7 +781,7 @@ static void report( Listener *l, int64_t now )
     asp_st32( p + 35 + 14 * i, w[i].tick );
     memcpy( p + 39 + 14 * i, w[i].bits, 10 );
     }
-  put( &l->net, &l->at, b, (size_t)( 35 + 14 * n ) );
+  net_put( &l->net, &l->at, b, (size_t)( 35 + 14 * n ) );
   l->have_way = 0;
   l->reported = now;
   }
@@ -1071,7 +792,7 @@ static void listener_take( Listener *l, int64_t now )
   unsigned char p[2048];
   struct sockaddr_in from;
   int n;
-  while( ( n = take( &l->net, p, sizeof p, &from ) ) >= 0 )
+  while( ( n = net_take( &l->net, p, sizeof p, &from ) ) >= 0 )
     {
     const unsigned char *d = p + HEAD;
     if( n >= 10 && d[0] == HELLO && d[1] == 's' )
@@ -1080,7 +801,7 @@ static void listener_take( Listener *l, int64_t now )
       if( ! l->locked && mine )
         lock_on( l, p + 4, &from, now );
       if( ! l->locked )
-        hello( &l->net, &from, 'h', p + 4 );
+        net_hello( &l->net, &from, 'h', p + 4 );
       }
     if( ! n || ! l->locked || memcmp( p + 4, l->from, 8 ) )
       continue;
@@ -1114,12 +835,12 @@ static void listener_care( Listener *l, int64_t now )
     return;
   l->net.hello_at = now + 250;
   if( l->net.peer.sin_port )
-    hello( &l->net, &l->net.peer, 'h', NULL );
+    net_hello( &l->net, &l->net.peer, 'h', NULL );
   if( l->begun )
-    hello( &l->net, &l->at, 'h', l->from );
+    net_hello( &l->net, &l->at, 'h', l->from );
   for( int i = 0; i < l->net.others; i++ )
     for( int k = 0; k < l->net.other[i].n && l->net.other[i].role == 's'; k++ )
-      hello( &l->net, l->net.other[i].at + k, 'h', NULL );
+      net_hello( &l->net, l->net.other[i].at + k, 'h', NULL );
   }
 
 // the counts, on one line
@@ -1185,22 +906,6 @@ static void *listener_net( void *user )
       say( "%s", t );
     }
   return NULL;
-  }
-
-// all of a tick, however many writes it takes. 0 ok
-static int write_all( const unsigned char *b, size_t n )
-  {
-  while( n )
-    {
-    ssize_t w = write( 1, b, n );
-    if( w < 0 && errno == EINTR && ! stopped )
-      continue;
-    if( w <= 0 )
-      return -1;
-    b += w;
-    n -= (size_t)w;
-    }
-  return 0;
   }
 
 // hear: one tick out for every tick of time, whatever the network does
@@ -1386,7 +1091,7 @@ int main( int argc, char **argv )
     fputs( USAGE, argc > 1 && ( ! strcmp( argv[1], "--help" ) || ! strcmp( argv[1], "-h" ) ) ? stdout : stderr );
     return argc > 1 && argv[1][0] == '-' ? 0 : 2;
     }
-  o.send = ! strcmp( argv[1], "send" );
+  o.role = ! strcmp( argv[1], "send" ) ? 's' : 'h';
   gethostname( o.name, sizeof o.name - 1 );
 
   // the settings file first, so that the options win
@@ -1467,8 +1172,8 @@ int main( int argc, char **argv )
     die( "a room and a password are needed: --room and --key-file, or the settings file" );
   if( ! o.meet[0] && ! o.peer[0] && ! o.port )
     die( "no way to meet: give --meet or --peer, or --port and let the other side use --peer" );
-  if( isatty( o.send ? 0 : 1 ) )
-    die( o.send ? "sound is wanted on stdin" : "the sound goes to stdout: send it to a file or a program" );
+  if( isatty( ( o.role == 's' ) ? 0 : 1 ) )
+    die( ( o.role == 's' ) ? "sound is wanted on stdin" : "the sound goes to stdout: send it to a file or a program" );
 
   struct sigaction act;
   memset( &act, 0, sizeof act );
@@ -1476,5 +1181,5 @@ int main( int argc, char **argv )
   sigaction( SIGINT, &act, NULL );
   sigaction( SIGTERM, &act, NULL );
   signal( SIGPIPE, SIG_IGN );
-  return o.send ? run_send( &o ) : run_hear( &o );
+  return ( o.role == 's' ) ? run_send( &o ) : run_hear( &o );
   }

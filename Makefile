@@ -263,14 +263,14 @@ bin/a5hell: src/a5hell.c build/a5term.o build/a5map.o build/a5mixer.o build/ctlc
 
 # live sound over the network (docs/A5TREAM.md). the parts that decide are apart from the sockets, so tests can drive them
 STREAM = build/a5pack.o build/a5seal.o build/a5chunk.o build/a5rate.o build/a5jit.o build/a5keep.o
-build/a5pack.o build/a5seal.o build/a5chunk.o build/a5rate.o build/a5jit.o build/a5meet.o build/a5keep.o: build/%.o: src/%.c
+build/a5pack.o build/a5seal.o build/a5chunk.o build/a5rate.o build/a5jit.o build/a5meet.o build/a5net.o build/a5keep.o: build/%.o: src/%.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(INC) -c -o $@ $<
 # a5tream stands alone: no database, so that a machine that only listens needs little
 STREAM_BASE = build/codec_$(CODEC).o build/aspchip.o build/sha256.o
-bin/a5tream: src/a5tream.c build/a5meet.o build/ctlsrv.o $(STREAM) $(STREAM_BASE)
+bin/a5tream: src/a5tream.c build/a5net.o build/a5meet.o build/ctlsrv.o $(STREAM) $(STREAM_BASE)
 	@mkdir -p bin
-	$(CC) $(CFLAGS) $(INC) -o $@ src/a5tream.c build/a5meet.o build/ctlsrv.o $(STREAM) $(STREAM_BASE) $(FLAC_LIBS) -lpthread
+	$(CC) $(CFLAGS) $(INC) -o $@ src/a5tream.c build/a5net.o build/a5meet.o build/ctlsrv.o $(STREAM) $(STREAM_BASE) $(FLAC_LIBS) -lpthread
 # only that: build it, prove it on this machine, put it in place
 a5tream: bin/a5tream
 check-a5tream: bin/a5tream bin/a5line bin/streamcheck
