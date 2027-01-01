@@ -1,13 +1,15 @@
 /* streamcheck: a known sound, and the proof that it came through (for testing a5tream)
 
      streamcheck make SECONDS [quiet=BITS]    the sound to stdout: each sample can be worked out from its place alone
-     streamcheck check SOUND MAP              SOUND is what `a5tream hear --map MAP` wrote. every tick must be,
-     sample for sample, the
-                                              sender's tick that MAP names with its low bits cleared, or silence
-                                              where MAP says so
+     streamcheck check SOUND MAP [quiet=BITS] SOUND is what `a5tream hear --map MAP` or `a5tream both --map MAP` wrote.
+                                              every tick must be, sample for sample, the sender's tick that MAP names
+                                              with its low bits cleared, or silence where MAP says so. the map of
+                                              `both` has a fourth field, the blocks of the tick that were missing:
+                                              each block of a played tick is then checked by itself, and the silent
+                                              ones must number just that
      streamcheck map-only MAP                 the summary of MAP alone
 
-   quiet: shift the sound right this many bits, to test on a real card without hearing it */
+   quiet: shift the sound right this many bits, to test on a real card without hearing it. check: of the sender */
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,6 +18,36 @@
 #include "plat.h"
 
 #define N ( ASP_TICK * 2 )
+#define BLOCKS 60 /* in a tick, as `both` counts them */
+#define BLOCK_N ( N / BLOCKS ) /* samples in a block */
+
+// how many low bits are 0 in all of these samples, 31 at most. -1: they are all silent
+static int cleared( const int32_t *pcm, int n )
+  {
+  uint32_t any = 0;
+  int low = 0;
+
+  for( int i = 0; i < n; i++ )
+    any |= (uint32_t)pcm[i];
+
+  if( ! any )
+    return -1;
+
+  while( low < 31 && ! ( any >> low & 1 ) )
+    low++;
+
+  return low;
+  }
+
+// are these samples those of the source with their low bits cleared?
+static int same( const int32_t *got, const int32_t *want, int n, int low )
+  {
+  for( int i = 0; i < n; i++ )
+    if( got[i] != (int32_t)( (uint32_t)want[i] & ~0u << low ) )
+      return 0;
+
+  return 1;
+  }
 
 // mix the bits of a number up
 static uint32_t scramble( uint64_t x )
@@ -72,7 +104,7 @@ int main( int argc, char **argv )
   int only = argc == 3 && ! strcmp( argv[1], "map-only" );
   if( ! only && ( argc < 4 || strcmp( argv[1], "check" ) ) )
     {
-    fprintf( stderr, "streamcheck make SECONDS [quiet=BITS] | check SOUND MAP | map-only MAP\n" );
+    fprintf( stderr, "streamcheck make SECONDS [quiet=BITS] | check SOUND MAP [quiet=BITS] | map-only MAP\n" );
     return 2;
     }
 
@@ -83,15 +115,26 @@ int main( int argc, char **argv )
     return 2;
     }
 
+  int quiet = ! only && argc > 4 && ! strncmp( argv[4], "quiet=", 6 ) ? atoi( argv[4] + 6 ) : 0;
   long long k, ticks = 0, played = 0, silent = 0, wrong = 0, full = 0, run = 0, longest = 0, moves = 0,
-               by_bits[33] = { 0 };
+               by_bits[33] = { 0 }, holes = 0;
   long long shift_map = -1;
-  char what[8];
+  int by_block = 0;
+  char what[8], line[80];
   unsigned tick;
-  while( fscanf( map, "%lld %7s %u", &k, what, &tick ) == 3 )
+
+  while( fgets( line, sizeof line, map ) )
     {
+    int missing = 0, fields = sscanf( line, "%lld %7s %u %d", &k, what, &tick, &missing );
+
+    if( fields < 3 )
+      break;
+
     int play = ! strcmp( what, "play" ), bad = 0;
+
+    by_block |= fields == 4;
     ticks++;
+
     if( play )
       {
       played++;
@@ -106,6 +149,7 @@ int main( int argc, char **argv )
       if( played && ++run > longest )
         longest = run;
       }
+
     if( only )
       continue;
 
@@ -114,22 +158,49 @@ int main( int argc, char **argv )
       printf( "the sound ends at tick %lld, before the map does\n", k );
       return 1;
       }
-    uint32_t any = 0;
+
     for( int i = 0; i < N; i++ )
-      any |= (uint32_t)( got[i] = (int32_t)asp_ld32( b + 4 * i ) );
+      got[i] = (int32_t)asp_ld32( b + 4 * i );
+
     if( ! play )
-      bad = any != 0;
+      bad = cleared( got, N ) >= 0;
+    else if( fields == 3 )
+      {
+      int low = cleared( got, N );
+
+      low = low < 0 ? 31 : low;
+      make( tick, quiet, want );
+      bad = ! same( got, want, N, low );
+      by_bits[32 - low]++;
+      full += ! low;
+      }
     else
       {
-      int clear = 0;
-      while( clear < 31 && ! ( any >> clear & 1 ) )
-        clear++;
-      make( tick, 0, want );
-      for( int i = 0; i < N && ! bad; i++ )
-        bad = got[i] != (int32_t)( (uint32_t)want[i] & ~0u << clear );
-      by_bits[32 - clear]++;
-      full += ! clear;
+      /* each block has a mask of its own, or is not there */
+      int whole = 0, gone = 0;
+
+      make( tick, quiet, want );
+
+      for( int x = 0; x < BLOCKS; x++ )
+        {
+        int low = cleared( got + x * BLOCK_N, BLOCK_N );
+
+        if( low < 0 )
+          {
+          gone++;
+          continue;
+          }
+
+        bad |= ! same( got + x * BLOCK_N, want + x * BLOCK_N, BLOCK_N, low );
+        by_bits[32 - low]++;
+        whole += ! low;
+        }
+
+      bad |= gone != missing;
+      holes += gone;
+      full += whole == BLOCKS;
       }
+
     if( bad && wrong++ < 5 )
       printf( "tick %lld (%s %u) is wrong\n", k, what, tick );
     }
@@ -138,9 +209,12 @@ int main( int argc, char **argv )
   printf(
       "ticks=%lld frames=%lld played=%lld silent=%lld longest_silence=%lld moves=%lld full=%lld wrong=%lld extra=%d\n",
       ticks, ticks * ASP_TICK, played, silent, longest, moves, full, wrong, extra );
+
+  if( by_block && ! only )
+    printf( "missing_blocks=%lld\n", holes );
   if( ! only )
     {
-    printf( "bits:" );
+    printf( by_block ? "block_bits:" : "bits:" );
     for( int i = 32; i > 0; i-- )
       if( by_bits[i] )
         printf( " %d:%lld", i, by_bits[i] );

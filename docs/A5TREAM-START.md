@@ -12,7 +12,7 @@ make a5tream
 make check-a5tream
 ```
 
-The check takes about 25 seconds. It uses no sound card and no internet: it sends sound to itself over good and bad lines, and compares every sample.
+The check takes about 45 seconds. It uses no sound card and no internet: it sends sound to itself over good and bad lines, and compares every sample.
 
 The program is `bin/a5tream`, and runs from there. To put it in `~/.local/bin`:
 
@@ -66,10 +66,15 @@ arecord -D plughw:0,0 -q -t raw -f S32_LE -r 48000 -c 2 --buffer-time=500000 | b
 
 It sends whatever the card records: choose line in or mic with `alsamixer`.
 
-A room has one sender. To hear each other at the same time, use two rooms, and headphones, so that you do not send back what you hear:
+## Both ways at once
 
-- The first player sends with `--room one` and hears with `--room two`.
-- The second player sends with `--room two` and hears with `--room one`.
+To hear each other at the same time, both of you run this one command instead, with headphones on:
+
+```
+arecord -D plughw:0,0 -q -t raw -f S32_LE -r 48000 -c 2 --buffer-time=500000 | bin/a5tream both --store ~/a5store --card -v | aplay -D plughw:0,0 -q -t raw -f S32_LE -r 48000 -c 2 --buffer-time=500000
+```
+
+Everything you both play is kept in `~/a5store`, and what the line could not carry in time follows when there is room. It takes about 2.8 GB of disk an hour. More is in `A5TREAM.md`, under "Both ways at once, and kept".
 
 The sound is a second or more behind, on purpose: that is what keeps it whole. It is for listening, not for playing in time together.
 
