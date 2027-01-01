@@ -5,14 +5,14 @@ From nothing to hearing someone, on Linux. Written for Debian 13; other systems 
 ## Build it
 
 ```
-sudo apt install git build-essential pkg-config libflac-dev alsa-utils
+sudo apt install git build-essential pkg-config libflac-dev alsa-utils python3
 git clone https://github.com/rew1ndustry/a5pace.git
 cd a5pace
 make a5tream
 make check-a5tream
 ```
 
-The check takes about 45 seconds. It uses no sound card and no internet: it sends sound to itself over good and bad lines, and compares every sample.
+The check takes about a minute and a half. It uses no sound card and no internet: it sends sound to itself over good and bad lines, and compares every sample.
 
 The program is `bin/a5tream`, and runs from there. To put it in `~/.local/bin`:
 
@@ -75,6 +75,8 @@ arecord -D plughw:0,0 -q -t raw -f S32_LE -r 48000 -c 2 --buffer-time=500000 | b
 ```
 
 Everything you both play is kept in `~/a5store`, and what the line could not carry in time follows when there is room. It takes about 2.8 GB of disk an hour. More is in `A5TREAM.md`, under "Both ways at once, and kept".
+
+To choose the cards by answering questions and save all this under a name, run `bin/a5tream-setup.sh NAME`, and then `bin/a5tream NAME`. See `A5TREAM-LAUNCH.md`.
 
 The sound is a second or more behind, on purpose: that is what keeps it whole. It is for listening, not for playing in time together.
 
