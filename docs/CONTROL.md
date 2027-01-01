@@ -62,6 +62,7 @@ What you hear.
 | `bits` | bits of the last sound that came |
 | `rtt` | the line, there and back, in ms |
 | `connected` | 1 while the other side is there |
+| `peak`, `clips` | how loud the sound is that you hear, and how often it clipped: see "Levels and clips" |
 
 ### `both`: the line that begins `out:`
 
@@ -80,6 +81,7 @@ What you send.
 | `left_out` | blocks not sent live, because they would have come too late |
 | `again` | packets sent again |
 | `live_bytes`, `fill_bytes` | bytes sent as live sound, and to fill in the other side's store |
+| `peak`, `clips` | how loud your input is, and how often it clipped |
 
 ### `both`: the line that begins `store:`
 
@@ -98,7 +100,7 @@ The other side's sound in your store, in blocks.
 
 ### `send`
 
-One line for the program: `ticks`, `max`, `depth`, and `meeting`, the state of the meeting page in quotes. Then a line for each listener, beginning `listener=`:
+One line for the program: `ticks`, `max`, `depth`, `peak`, `clips`, and `meeting`, the state of the meeting page in quotes. Then a line for each listener, beginning `listener=`:
 
 | name | meaning |
 |---|---|
@@ -114,6 +116,13 @@ One line for the program: `ticks`, `max`, `depth`, and `meeting`, the state of t
 ### `hear`
 
 One line with the names of `in:` above, and `frames`, the samples given out, and `bad`, damaged ticks. It has no `missing`. Then `meeting`, as for `send`.
+
+### Levels and clips
+
+- `peak` is the highest peak of the last second, in whole dB under full scale. 0 is the top, and -200 is digital silence.
+- `clips` counts the ticks (0.2 s each) in which at least 3 samples in a row were at the top on one side, since the start. One sample alone at the top is not counted, as it can be an honest peak.
+- The top is that of a 16 bit card, 0.0001 dB under full scale, so it holds for 16, 24 and 32 bit cards.
+- Sound that arrives with fewer than 16 bits never reaches that, so the other side's clips are then not seen.
 
 ## The protocol
 

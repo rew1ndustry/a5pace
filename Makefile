@@ -262,8 +262,8 @@ bin/a5hell: src/a5hell.c build/a5term.o build/a5map.o build/a5mixer.o build/ctlc
 	$(CC) $(CFLAGS) $(INC) -o $@ src/a5hell.c build/a5term.o build/a5map.o build/a5mixer.o build/ctlclient.o build/aspjson.o
 
 # live sound over the network (docs/A5TREAM.md). the parts that decide are apart from the sockets, so tests can drive them
-STREAM = build/a5ear.o build/a5say.o build/a5pack.o build/a5seal.o build/a5chunk.o build/a5rate.o build/a5jit.o build/a5keep.o
-build/a5ear.o build/a5say.o build/a5fill.o build/a5both.o build/a5pack.o build/a5seal.o build/a5chunk.o build/a5rate.o build/a5jit.o build/a5meet.o build/a5net.o build/a5keep.o: build/%.o: src/%.c
+STREAM = build/a5ear.o build/a5say.o build/a5pack.o build/a5seal.o build/a5chunk.o build/a5rate.o build/a5jit.o build/a5keep.o build/a5show.o
+build/a5ear.o build/a5say.o build/a5fill.o build/a5both.o build/a5pack.o build/a5seal.o build/a5chunk.o build/a5rate.o build/a5jit.o build/a5meet.o build/a5net.o build/a5keep.o build/a5show.o: build/%.o: src/%.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(INC) -c -o $@ $<
 # a5tream stands alone: no database, so that a machine that only listens needs little
@@ -296,6 +296,10 @@ bin/test_pack: tests/test_pack.c build/a5pack.o build/codec_$(CODEC).o
 bin/test_both: tests/test_both.c build/a5ear.o build/a5say.o build/a5pack.o build/codec_$(CODEC).o
 	@mkdir -p bin
 	$(CC) $(CFLAGS) $(INC) -o $@ tests/test_both.c build/a5ear.o build/a5say.o build/a5pack.o build/codec_$(CODEC).o $(FLAC_LIBS)
+# levels, and the line on the terminal
+bin/test_show: tests/test_show.c build/a5show.o
+	@mkdir -p bin
+	$(CC) $(CFLAGS) $(INC) -o $@ tests/test_show.c build/a5show.o
 # the store of what was said and heard
 bin/test_keep: tests/test_keep.c build/a5keep.o build/aspchip.o
 	@mkdir -p bin
@@ -317,7 +321,7 @@ bin/test_gate: tests/test_gate.c build/gate.o
 
 # the tests, several at once (tests/run.sh; JOBS=1 for one at a time). each makes its own artist, not yours
 UNIT = test_helpers test_chip test_codec test_takefile test_keeper test_job test_faults test_golden test_mixparse test_gate test_mix \
-       test_store test_tank test_tick test_sync test_core test_stream test_pack test_keep test_both
+       test_store test_tank test_tick test_sync test_core test_stream test_pack test_keep test_both test_show
 ENDS = test_cal.sh test_runner.sh test_sdl.sh test_recover.sh test_start.sh test_export.sh test_import.sh test_web.sh \
        test_click.sh test_tream.sh test_duplex.sh test_launch.sh test_embed.sh test_pure.sh test_rebuild.sh test_ur22c.py
 test: all $(UNIT:%=bin/%)

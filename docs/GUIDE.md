@@ -98,13 +98,25 @@ Wear headphones, or the other side hears itself come back.
 
 ### Is it going well
 
+While a link runs, one line on the terminal is written over twice a second:
+
 ```
-a5tream mylink -v
+0:12:05  in -18 dB  send 32 bit  hear 32 bit -21 dB  gaps 0.0 s
 ```
 
-- `bits=32` is full quality. At 16, what is lost is 84 dB or more under the loudest moment; at 8, 36 dB or more.
-- `gaps` and `missing` should not keep rising.
-- If they do, try `--buffer 3000`. You then hear the other side two seconds later, and the line has more time.
+- `in` is your own level: the peak of the last second. 0 dB is the top.
+- **`CLIP` means that your sound reached the top and was cut off.** Turn the input down at the card. Nothing later can repair it, and the recording has it too. It shows for 3 s, and after that `(clips 2)` keeps count.
+- `send` is how many bits go out live. 32 is full quality. At 16, what is lost is 84 dB or more under the loudest moment; at 8, 36 dB or more. It says `idle` while you rest.
+- `in ENDED` means that no sound comes from your card any more, or that it could not be opened. The other side hears nothing from you, but you still hear them.
+- `hear` is the same for the other side, with its level. If `CLIP` is there, tell them: only they can turn it down.
+- `gaps` is how much silence there has been because sound did not arrive. It should not keep rising.
+- `to fill in` appears while your recording of the other side still lacks something.
+
+A preamp can overload before the card's converter reaches its top. That sounds bad and shows no `CLIP`, so trust your ears too.
+
+`-v` shows all the figures in lines instead, and `-q` shows none.
+
+- If gaps keep coming, try `--buffer 3000`. You then hear the other side two seconds later, and the line has more time.
 - If someone else needs your line, `--max 1000` keeps the sending under 1000 kbit/s.
 
 While it runs, another terminal can ask for the same figures, or set the limit without stopping:

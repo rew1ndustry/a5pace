@@ -108,6 +108,7 @@ typedef struct
   Kept kept[KEPT];
   Hearer h[HEARERS];
   uint32_t ticks;
+  A5Level level; /* of the input */
   } Sender;
 
 typedef struct
@@ -124,6 +125,7 @@ typedef struct
   int64_t ts_at;
   int32_t way;
   int have_way, rtt, bits, bad, stop;
+  A5Level level; /* of what is heard */
   } Listener;
 
 // a signal to stop
@@ -500,7 +502,8 @@ static void sender_command( void *user, int client, const char *line )
     char t[200] = "not used";
     if( s->net.meet )
       a5meet_state( s->net.meet, t, sizeof t );
-    ctl_say( c, client, "ticks=%u max=%d depth=%d meeting=\"%s\"", s->ticks, s->o->max, s->o->depth, t );
+    ctl_say( c, client, "ticks=%u max=%d depth=%d peak=%d clips=%lld meeting=\"%s\"", s->ticks, s->o->max, s->o->depth,
+             a5level_db( &s->level ), (long long)s->level.clips, t );
     for( int i = 0; i < HEARERS; i++ )
       {
       Hearer *h = s->h + i;
@@ -534,6 +537,25 @@ static void sender_status( Sender *s )
            h->id[0], h->id[1], (int)( h->rate.rate / 125 ), h->rate.depth, h->rate.held, h->rate.lost,
            h->fresh.bytes + h->again.bytes, h->rate.cuts, (long long)h->skipped, (long long)h->resent );
     }
+  }
+
+// how it goes, for the line on the terminal: the poorest listener is the one to know of
+static void sender_line( Sender *s )
+  {
+  char t[300], when[20], in[60], who[80] = "nobody listens";
+  int n = 0, bits = 32;
+  for( int i = 0; i < HEARERS; i++ )
+    if( s->h[i].used && s->h[i].awake )
+      {
+      n++;
+      bits = s->h[i].rate.depth < bits ? s->h[i].rate.depth : bits;
+      }
+  time_words( when, sizeof when );
+  a5level_words( &s->level, in, sizeof in );
+  if( n )
+    snprintf( who, sizeof who, "%d listening  send %d bit", n, bits );
+  snprintf( t, sizeof t, "%s  in %s  %s", when, in, who );
+  a5show_line( t );
   }
 
 // the reader: whole ticks from stdin. a file is read at the speed of the clock, anything else at its own. the last
@@ -662,7 +684,11 @@ static int run_send( Options *o )
         }
       pthread_mutex_unlock( &s->lock );
       if( have )
+        {
+        a5level_add( &s->level, pcm, ASP_TICK );
+        say_clip( o, &s->level, now );
         send_tick( s, pcm );
+        }
       else
         {
         if( done && ! ended )
@@ -678,6 +704,11 @@ static int run_send( Options *o )
     sender_care( s, now );
     if( s->net.ctl )
       ctl_poll( s->net.ctl, sender_command, s );
+    if( a5show_is_on() && now - told >= 500 )
+      {
+      sender_line( s );
+      told = now;
+      }
     if( o->verbose && now - told >= 1000 )
       {
       sender_status( s );
@@ -695,7 +726,8 @@ static int run_send( Options *o )
     }
 
   goodbye( s );
-  say( "sent %u ticks", s->ticks );
+  if( ! o->quiet )
+    say( "sent %u ticks", s->ticks );
   for( int i = 0; i < HEARERS; i++ )
     if( s->h[i].ticks )
       say( "listener %02x%02x: %lld ticks, left out %lld, pieces sent again %lld, %lld bytes", s->h[i].id[0],
@@ -857,10 +889,10 @@ static void counts( Listener *l, char *t, size_t n )
   snprintf(
       t, n,
       "frames=%lld ticks=%lld played=%lld gaps=%lld holds=%lld waits=%lld bad=%d skips=%lld shifts=%lld late=%lld "
-      "ahead=%d buffer=%d bits=%d rtt=%d connected=%d",
+      "ahead=%d buffer=%d bits=%d rtt=%d connected=%d peak=%d clips=%lld",
       (long long)c.out * ASP_TICK, (long long)c.out, (long long)c.played, (long long)c.gaps, (long long)c.holds,
       (long long)c.waits, l->bad, (long long)c.skips, (long long)c.shifts, (long long)c.late, a5jit_ahead( l->jit ),
-      a5jit_buffer( l->jit ), l->bits, l->rtt, l->locked );
+      a5jit_buffer( l->jit ), l->bits, l->rtt, l->locked, a5level_db( &l->level ), (long long)l->level.clips );
   }
 
 // a command from the control port: STATUS, HELP, QUIT. the lock is held
@@ -892,6 +924,20 @@ static void listener_command( void *user, int client, const char *line )
   ctl_ok( l->net.ctl, client );
   }
 
+// how it goes, for the line on the terminal
+static void listener_line( Listener *l, char *t, size_t n )
+  {
+  char when[20], out[60];
+  A5JitCount c = a5jit_count( l->jit );
+  time_words( when, sizeof when );
+  a5level_words( &l->level, out, sizeof out );
+  if( l->locked )
+    snprintf( t, n, "%s  hear %d bit %s  gaps %.1f s  buffer %d of %d", when, l->bits, out, (double)c.gaps / 5,
+              a5jit_ahead( l->jit ), a5jit_buffer( l->jit ) );
+  else
+    snprintf( t, n, "%s  nobody is sending: looking", when );
+  }
+
 // the network's thread
 static void *listener_net( void *user )
   {
@@ -913,9 +959,17 @@ static void *listener_net( void *user )
       counts( l, t, sizeof t );
       told = now;
       }
+    char u[300] = "";
+    if( a5show_is_on() && now - told >= 500 )
+      {
+      listener_line( l, u, sizeof u );
+      told = now;
+      }
     pthread_mutex_unlock( &l->lock );
     if( t[0] )
       say( "%s", t );
+    if( u[0] )
+      a5show_line( u );
     }
   return NULL;
   }
@@ -962,6 +1016,9 @@ static int run_hear( Options *o )
       l->bad++;
     if( ! good )
       memset( pcm, 0, TICK_BYTES );
+    pthread_mutex_lock( &l->lock );
+    a5level_add( &l->level, pcm, ASP_TICK );
+    pthread_mutex_unlock( &l->lock );
     for( int i = 0; i < ASP_TICK * A5CHUNK_CH; i++ )
       asp_st32( bytes + 4 * i, (uint32_t)pcm[i] );
 
@@ -981,7 +1038,8 @@ static int run_hear( Options *o )
   pthread_join( thread, NULL );
   char t[600];
   counts( l, t, sizeof t );
-  say( "%s", t );
+  if( ! o->quiet )
+    say( "%s", t );
   if( map )
     fclose( map );
   a5meet_close( l->net.meet );
@@ -1010,7 +1068,8 @@ static const char USAGE[] =
     "  --config FILE       settings: lines of room=, key=, meet=, stun=, name= (default ~/.local/etc/a5tream.cfg)\n"
     "  --ctl PORT          a control port on this machine (1: any free one). HELP lists its commands\n"
     "  --ctl-file FILE     write the control port there, and our process number: a5control NAME looks for it\n"
-    "  -v                  a line of figures every second\n"
+    "  -v                  a line of all figures every second. without it, one line on the terminal says how it goes\n"
+    "  -q                  neither\n"
     "send:\n"
     "  --max KBIT          never faster than this, for each listener (default: no limit)\n"
     "  --start KBIT        begin at this speed (default 1000)\n"
@@ -1171,6 +1230,13 @@ int main( int argc, char **argv )
     if( ! strcmp( a, "-v" ) )
       {
       o.verbose = 1;
+      o.quiet = 0;
+      continue;
+      }
+    if( ! strcmp( a, "-q" ) )
+      {
+      o.quiet = 1;
+      o.verbose = 0;
       continue;
       }
     if( ! strcmp( a, "--card" ) )
@@ -1249,6 +1315,9 @@ int main( int argc, char **argv )
     die( "the sound goes to stdout: send it to a file or a program" );
   if( o.role == 'b' && ! o.store[0] )
     die( "a folder for the store is needed: --store, or store= in the settings file" );
+
+  if( ! o.verbose && ! o.quiet && isatty( 2 ) )
+    a5show_on();
 
   struct sigaction act;
   memset( &act, 0, sizeof act );

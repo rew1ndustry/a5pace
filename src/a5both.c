@@ -77,6 +77,7 @@ typedef struct
   uint32_t pn, their_ts;
   int next;
   int64_t live_bytes, fill_bytes, again, all_since, progress;
+  A5Level mine, theirs; /* what goes in, and what is heard */
   } Both;
 
 /* ------------------------------------------------------------------ the input */
@@ -174,6 +175,8 @@ static void take_input( Both *b, int64_t now )
     if( a5fill_mine( b->fill, a5say_blocks( b->say ), A5SAY_TICK, pcm ) && ! b->lost++ )
       say( "the store does not keep up, or is full: some of my own sound is lost to it" );
     a5say_tick( b->say, pcm, now );
+    a5level_add( &b->mine, pcm, ASP_TICK );
+    say_clip( b->o, &b->mine, now );
     b->quiet = is_quiet( pcm, b->o->idle ) ? b->quiet + 1 : 0;
     if( ! b->with )
       a5say_empty( b->say );
@@ -451,10 +454,10 @@ static void figures_in( Both *b, char *t, size_t n )
   A5EarCount c = a5ear_count( b->ear );
   snprintf( t, n,
             "ticks=%lld played=%lld gaps=%lld holds=%lld waits=%lld missing=%lld skips=%lld shifts=%lld late=%lld "
-            "ahead=%d buffer=%d bits=%d rtt=%d connected=%d",
+            "ahead=%d buffer=%d bits=%d rtt=%d connected=%d peak=%d clips=%lld",
             (long long)c.out, (long long)c.played, (long long)c.gaps, (long long)c.holds, (long long)c.waits,
             (long long)c.missing, (long long)c.skips, (long long)c.shifts, (long long)c.late, a5ear_ahead( b->ear ),
-            a5ear_buffer( b->ear ), b->bits, b->rtt, b->with );
+            a5ear_buffer( b->ear ), b->bits, b->rtt, b->with, a5level_db( &b->theirs ), (long long)b->theirs.clips );
   }
 
 // what is sent
@@ -463,10 +466,11 @@ static void figures_out( Both *b, char *t, size_t n )
   snprintf(
       t, n,
       "sent=%u kbit=%d depth=%d idle=%d held=%d lost=%d cuts=%d waiting=%d left_out=%lld again=%lld live_bytes=%lld "
-      "fill_bytes=%lld",
+      "fill_bytes=%lld peak=%d clips=%lld",
       a5say_blocks( b->say ) / A5SAY_TICK, (int)( b->rate.rate / 125 ), a5say_depth( b->say ), b->quiet >= QUIET_TICKS,
       b->rate.held, b->rate.lost, b->rate.cuts, a5say_waiting( b->say ), (long long)a5say_left_out( b->say ),
-      (long long)b->again, (long long)b->live_bytes, (long long)b->fill_bytes );
+      (long long)b->again, (long long)b->live_bytes, (long long)b->fill_bytes, a5level_db( &b->mine ),
+      (long long)b->mine.clips );
   }
 
 // what is kept
@@ -551,7 +555,7 @@ static void command( void *user, int client, const char *line )
 // while finishing: how far it is
 static void progress( Both *b, int64_t now )
   {
-  if( b->o->verbose || now - b->progress < 5000 )
+  if( b->o->verbose || b->o->quiet || a5show_is_on() || now - b->progress < 5000 )
     return;
   b->progress = now;
   if( ! b->with )
@@ -646,6 +650,45 @@ static void left_over( Both *b )
     say( "%s, with the other side running: the same again with --finish < /dev/null > /dev/null", what );
   }
 
+/* ------------------------------------------------------------------ the line */
+
+// how it goes, in a line that is written over itself
+static void line( Both *b )
+  {
+  char t[300], when[20], in[60], out[60], send[20] = "idle", fill[40] = "";
+  time_words( when, sizeof when );
+  a5level_words( &b->mine, in, sizeof in );
+  a5level_words( &b->theirs, out, sizeof out );
+  A5EarCount c = a5ear_count( b->ear );
+  A5FillCount f = a5fill_count( b->fill );
+  int64_t part, none, lacking = f.part + f.none;
+  if( b->o->finish )
+    {
+    a5fill_due( b->fill, &part, &none );
+    lacking = part + none;
+    }
+
+  // less than a second is only on its way
+  if( lacking > PER_S )
+    snprintf( fill, sizeof fill, "  to fill in %.0f s", (double)lacking / PER_S );
+  if( b->quiet < QUIET_TICKS )
+    snprintf( send, sizeof send, "%d bit", a5say_depth( b->say ) );
+  if( b->ended )
+    {
+    snprintf( in, sizeof in, "ENDED" );
+    snprintf( send, sizeof send, "nothing" );
+    }
+
+  if( b->o->finish )
+    snprintf( t, sizeof t, "%s  %s%s", when, b->with ? "finishing" : "waiting for the other side", fill );
+  else if( ! b->with )
+    snprintf( t, sizeof t, "%s  in %s  nobody there: looking for the other side", when, in );
+  else
+    snprintf( t, sizeof t, "%s  in %s  send %s  hear %d bit %s  gaps %.1f s%s", when, in, send, b->bits, out,
+              (double)c.gaps / 5 + (double)c.missing / PER_S, fill );
+  a5show_line( t );
+  }
+
 /* ------------------------------------------------------------------ the threads */
 
 // the network's thread
@@ -674,6 +717,11 @@ static void *network( void *user )
     if( b->o->verbose && now - told >= 1000 )
       {
       tell( b, line_say, 0 );
+      told = now;
+      }
+    if( a5show_is_on() && now - told >= 500 )
+      {
+      line( b );
       told = now;
       }
 
@@ -718,6 +766,7 @@ static void play( Both *b, FILE *map )
     int missing;
     pthread_mutex_lock( &b->lock );
     A5EarWhat what = a5ear_due( b->ear, pcm, &tick, &missing );
+    a5level_add( &b->theirs, pcm, ASP_TICK );
     pthread_mutex_unlock( &b->lock );
     for( int i = 0; i < SAMPLES; i++ )
       asp_st32( bytes + 4 * i, (uint32_t)pcm[i] );
@@ -772,7 +821,8 @@ int run_both( Options *o )
   pthread_cond_signal( &b->room );
   pthread_mutex_unlock( &b->in );
   pthread_join( net, NULL );
-  tell( b, line_say, 0 );
+  if( ! o->quiet )
+    tell( b, line_say, 0 );
   left_over( b );
   a5fill_close( b->fill );
   if( map )

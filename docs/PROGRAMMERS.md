@@ -98,6 +98,7 @@ The parts that decide have no sockets and no clock. Time is an argument, so a te
 | `a5say` | what goes in the next packet, with how many bits | none |
 | `a5jit`, `a5ear` | the listener's buffer, for `hear` and `both` | none |
 | `a5seal` | secrets | none |
+| `a5show` | levels, clips, and the line on the terminal | none |
 | `a5fill` | what is missing, and answering the other side | none; threads that read the disk |
 | `a5keep` | the store | a clock only for flushing |
 | `a5meet`, `a5net` | finding the other side, packets on the wire | sockets |

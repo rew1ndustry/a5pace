@@ -25,12 +25,34 @@ int64_t now_ms( void )
 // a line to the player
 void say( const char *form, ... )
   {
-  char b[600];
+  char b[600], t[620];
   va_list ap;
   va_start( ap, form );
   vsnprintf( b, sizeof b, form, ap );
   va_end( ap );
-  fprintf( stderr, "a5tream: %s\n", b );
+  snprintf( t, sizeof t, "a5tream: %s", b );
+  a5show_say( t );
+  }
+
+// the input is too loud
+void say_clip( const Options *o, const A5Level *l, int64_t now )
+  {
+  static int64_t said, clips;
+  if( o->quiet || a5show_is_on() || l->clips == clips || ( said && now - said < 60000 ) )
+    return;
+  clips = l->clips;
+  said = now;
+  say( "CLIP: the input reaches the top. turn it down at the card" );
+  }
+
+// how long it has run
+void time_words( char *t, size_t n )
+  {
+  static int64_t begun;
+  if( ! begun )
+    begun = now_ms();
+  int s = (int)( ( now_ms() - begun ) / 1000 );
+  snprintf( t, n, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60 );
   }
 
 // a fault that ends the program

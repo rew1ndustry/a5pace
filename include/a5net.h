@@ -9,6 +9,7 @@
 #include <time.h>
 #include "a5meet.h"
 #include "a5seal.h"
+#include "a5show.h"
 #include "a5tick.h"
 #include "ctlsrv.h"
 
@@ -35,7 +36,7 @@ enum
 
 typedef struct
   {
-  int port, ctl, max, start, depth, buffer, most, card, verbose, far, from;
+  int port, ctl, max, start, depth, buffer, most, card, verbose, quiet, far, from; /* quiet: no figures, no line */
   int idle, until_full; /* for both: bits of a quiet input, and stop when all is filled in */
   int finish; /* for both: send nothing, and stop when both stores have everything, whatever the other's input does */
   char role; /* 's' sends, 'h' hears, 'b' both */
@@ -75,6 +76,12 @@ int64_t now_ms( void );
 
 /* a line to the player */
 void say( const char *form, ... );
+
+/* a player's input has clipped: said at once, and then once a minute at most. nothing if the line says it, or if quiet */
+void say_clip( const Options *o, const A5Level *l, int64_t now );
+
+/* how long the program has run, for the line: h:mm:ss */
+void time_words( char *t, size_t n );
 
 /* a fault that ends the program */
 void die( const char *why );

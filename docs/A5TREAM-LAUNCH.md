@@ -43,6 +43,8 @@ a5tream ur22c --max 1000
 a5tream ur22c --show
 ```
 
+On a terminal, one line shows how it goes. `-v` gives all figures every second instead, and `-q` neither. `GUIDE.md` explains the line.
+
 Options after the name go to `a5tream` and win over the saved ones. `--show` prints the command line and runs nothing.
 
 If a card is missing, or another program has it, that is said and nothing starts. The card is not taken from anybody.

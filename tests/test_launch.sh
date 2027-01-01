@@ -209,6 +209,19 @@ rm "$HOME/.local/state/a5tream/right.1"
 bin/a5control right QUIT || fail "a5control right QUIT"
 wait $R
 
+# the make-believe aplay keeps no time, so the length of the gaps means nothing here.
+# on a terminal one line says how it goes, over and over in the same place. -q and -v do without it, and so does a log
+( timeout 15 bin/a5tream right -q > "$W/quiet.log" 2>&1 ) &
+R=$!
+timeout 20 script -qec "timeout -s INT 6 bin/a5tream left" "$W/tty" > /dev/null 2>&1 < /dev/null
+timeout 20 script -qec "timeout -s INT 3 bin/a5tream left -q" "$W/ttyq" > /dev/null 2>&1 < /dev/null
+bin/a5tream right --stop > /dev/null 2>&1
+wait $R
+[ "$(grep -o $'\r0:00:0[0-9]  in silent  send' "$W/tty" | wc -l)" -ge 3 ] || fail "no line on a terminal: $(cat -v "$W/tty" | tail -5)"
+grep -q 'hear 32 bit silent  gaps [0-9]' "$W/tty" || fail "the line lacks what is heard: $(cat -v "$W/tty" | tail -5)"
+grep -q '0:00:0[0-9]  in' "$W/ttyq" "$W/quiet.log" && fail "-q did not keep the line away"
+grep -q 'in: ticks' "$W/ttyq" && fail "-q did not keep the figures away"
+
 # --finish takes no card, and two of them complete the stores and end by themselves
 shown=$(bin/a5tream left --finish --show)
 [[ $shown == *"--finish"*"< /dev/null > /dev/null"* ]] || fail "--finish --show: $shown"

@@ -105,7 +105,7 @@ The exceptions are in "Limits" in `A5TREAM-DUPLEX.md`. The main one: after a cra
 
 ## Reading the figures
 
-`a5tream ... -v` prints them every second:
+On a terminal, a5tream shows the main ones in one line (see `GUIDE.md`). `-v` prints all of them every second instead:
 
 - `bits`: how many bits the last sound had. 32 is all.
 - `gaps`: ticks of 0.2 s that were silence because nothing came. `missing`, with `both`: blocks of 3.3 ms that were silence inside the others.

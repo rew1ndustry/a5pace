@@ -30,4 +30,4 @@ if ! why=$(arecord -D "$DEV" -q -t raw -f S32_LE -r 48000 -c 2 -d 1 2>&1 > /dev/
 fi
 
 echo "a5live: $DEV, $FROM. ctrl-c stops" >&2
-arecord -D "$DEV" -q -t raw -f S32_LE -r 48000 -c 2 --buffer-time=500000 | "$A5TREAM" send --from "$FROM" -v "$@"
+arecord -D "$DEV" -q -t raw -f S32_LE -r 48000 -c 2 --buffer-time=500000 | "$A5TREAM" send --from "$FROM" "$@"

@@ -71,7 +71,7 @@ To try it by hand with a link that was started by name, use `a5control NAME COMM
 - `DEPTH 24` never sends more than the top 24 bits. `DEPTH 32` sends all.
 - `QUIT` stops.
 
-`-v` shows the same figures every second.
+On a terminal, one line says how it goes and is written over every half second. `-v` shows all figures every second instead, and `-q` shows neither. Both the line and `STATUS` warn when the input clips.
 
 ## How it corrects itself
 
