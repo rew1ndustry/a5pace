@@ -62,6 +62,27 @@ With both `rec` and `play` it runs `a5tream both`, with only `rec` it runs `send
 
 A settings file holds no password, so it can be mailed. Read one that you are sent before using it: it says where your sound goes.
 
+## An echo to test against
+
+`a5tream-echo.sh NAME` keeps a link running in which the other side hears itself. It needs Linux's virtual loopback card (`snd-aloop`), and a `NAME.conf` that plays into one end of it and records from the other:
+
+```
+rec=hw:Loopback,1,6
+play=hw:Loopback,0,6
+name=echo
+```
+
+To leave it running:
+
+```
+screen -dmS a5echo a5tream-echo.sh echo
+```
+
+- The other side runs `a5tream both` or a named link, in the same room. One at a time: a second echo needs its own room (`cfg=`) and its own pair of ends (the last number, 0 to 7).
+- When nobody has been there for 5 minutes it starts again with an empty store, so nobody is sent old silence or another person's sound. What was said is thrown away then.
+- It stops when the disk has less than 20 GB left.
+- `a5tream hear` alone hears nothing from it, as it only answers `both`.
+
 ## Without these scripts
 
 The scripts only build this line, and nothing else depends on them:
