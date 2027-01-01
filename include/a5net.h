@@ -1,5 +1,5 @@
-/* a5net: what every kind of a5tream shares: the options, the sealed packets, hellos, and the ways to the others (a5meet, STUN). the
-   packets are described at the top of a5tream.c and a5both.c */
+/* a5net: what every kind of a5tream shares: the options, the sealed packets, hellos, and the ways to the others
+   (a5meet, STUN). the packets are described at the top of a5tream.c and a5both.c */
 #ifndef A5NET_H
 #define A5NET_H
 #include <signal.h>
@@ -93,7 +93,8 @@ void net_care( Net *net, int64_t now );
 /* seal and send a body of n bytes. it begins at packet + HEAD, and the proof goes behind it */
 void net_put( Net *net, const struct sockaddr_in *to, unsigned char *packet, size_t n );
 
-/* one good packet: its body is at p + HEAD. returns the body's length, 0 for nothing of use, -1 when there are no more */
+/* one good packet: its body is at p + HEAD. returns the body's length, 0 for nothing of use, -1 when there are no
+   more */
 int net_take( Net *net, unsigned char *p, size_t most, struct sockaddr_in *from );
 
 /* "I am here" */

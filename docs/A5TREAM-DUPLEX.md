@@ -1,6 +1,27 @@
 # a5tream both ways, with a store
 
-Agreed with James on 2026-12-31. Branch `a5tream-duplex`. Being built: nothing here is in the installed `a5tream` yet.
+Agreed with James on 2026-12-31. Branch `a5tream-duplex`. `a5tream both` runs and is tested on one machine, over simulated lines. It is not installed, and has not been on a real network or with a sound card yet.
+
+```
+a5tream both --store DIR [options] < sound > sound
+```
+
+With one other side. The settings file, `--peer`, `--meet` and the rest are as for `send` and `hear`.
+
+## The parts
+
+- `a5both.c`: threads, clock, packets, and what goes first.
+- `a5say`: what goes into the next packet, and with how many bits.
+- `a5ear`: the listener's buffer, in blocks.
+- `a5fill`: asks for what the store lacks, and answers the other side.
+- `a5keep`: the store. `a5pack`: blocks to packets. `a5net`: shared with `send` and `hear`.
+
+## Limits
+
+- Two machines to a room.
+- One run is 31 hours at most. After that the sound is still sent, but not stored.
+- After a kill, the other side may hold up to a second that the killed side has lost. It keeps that, at the bits it came with.
+- The store takes 1.4 GB an hour for each direction.
 
 ## What it must do
 

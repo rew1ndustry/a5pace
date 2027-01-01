@@ -47,7 +47,7 @@
 #define SOURCE 16 /* ticks between the reader and the network */
 #define WANTS 40
 #define MARGIN_MS 200 /* a tick should be there this long before it is due */
-#define HUSH_MS 300   /* no report for so long: the line is cut */
+#define HUSH_MS 300 /* no report for so long: the line is cut */
 
 typedef struct
   {
@@ -984,6 +984,7 @@ static const char USAGE[] =
     "a5tream send [options] < sound     send live sound (s32le, stereo, 48000) to everyone in the room\n"
     "a5tream hear [options] > sound     hear it: the count of samples is exact, and silence fills whatever did not "
     "come\n"
+    "a5tream both --store DIR [options] < sound > sound     both at once, with one other. each keeps all in a store\n"
     "\n"
     "  --room NAME         the room. both sides need the same room and password\n"
     "  --key-file FILE     the password is the first line of this file\n"
@@ -991,7 +992,7 @@ static const char USAGE[] =
     "  --peer HOST:PORT    go straight to the other side, without the meeting page\n"
     "  --stun HOST:PORT    ask a STUN server how we look from outside (it learns our address)\n"
     "  --far               only by way of the internet: refuse addresses of the local network (for testing)\n"
-  "  --port N            our UDP port (default: any)\n"
+    "  --port N            our UDP port (default: any)\n"
     "  --name NAME         what the others see\n"
     "  --config FILE       settings: lines of room=, key=, meet=, stun=, name= (default ~/.local/etc/a5tream.cfg)\n"
     "  --ctl PORT          a control port on this machine (1: any free one): STATUS, QUIT, and for send MAX, DEPTH\n"
@@ -1001,12 +1002,21 @@ static const char USAGE[] =
     "  --start KBIT        begin at this speed (default 1000)\n"
     "  --depth N           never more than the top N bits, 8 to 32 (default 32)\n"
     "  --from SIDE         left or right: that side of the source goes to both sides (default both, as it is)\n"
-  "hear:\n"
+    "hear:\n"
     "  --buffer MS         how far behind to listen (default 1000)\n"
-    "  --most MS           the buffer may grow to this by itself, when sound comes too late (default 5000). the same as\n"
-  "                      --buffer: never, the sound keeps its place whatever is lost\n"
-  "  --card              whatever reads the sound sets the pace (aplay). without it, this machine's clock does\n"
+    "  --most MS           the buffer may grow to this by itself, when sound comes too late (default 5000). the same "
+    "as\n"
+    "                      --buffer: never, the sound keeps its place whatever is lost\n"
+    "  --card              whatever reads the sound sets the pace (aplay). without it, this machine's clock does\n"
     "  --seconds N         stop after exactly this long\n"
+    "both (and what is said under send and hear):\n"
+    "  --store DIR         the folder that keeps my sound and the other side's. missing bits follow when there is "
+    "room\n"
+    "  --idle BITS         the input is idle when it stays under so many bits for 3 s: filling in then gets most of "
+    "the\n"
+    "                      line (default 20, about -72 dB. 0: never)\n"
+    "  --until-full        stop when both inputs have ended and both stores have everything\n"
+    "\n"
     "  --map FILE          write what each tick was: its place, play gap hold wait or bad, and the sender's tick\n";
 
 // one setting, by name. 0 if there is none of that name
@@ -1020,7 +1030,7 @@ static int setting( Options *o, const char *name, const char *value )
     } all[] = { { "room", o->room, sizeof o->room }, { "key", o->secret, sizeof o->secret },
                 { "meet", o->meet, sizeof o->meet }, { "stun", o->stun, sizeof o->stun },
                 { "peer", o->peer, sizeof o->peer }, { "name", o->name, sizeof o->name },
-                { "map", o->map, sizeof o->map } };
+                { "map", o->map, sizeof o->map },    { "store", o->store, sizeof o->store } };
 
   for( size_t i = 0; i < sizeof all / sizeof *all; i++ )
     if( ! strcmp( name, all[i].name ) )
@@ -1086,12 +1096,13 @@ int main( int argc, char **argv )
   o.depth = 32;
   o.buffer = 1000;
   o.most = 5000;
-  if( argc < 2 || ( strcmp( argv[1], "send" ) && strcmp( argv[1], "hear" ) ) )
+  o.idle = 20;
+  if( argc < 2 || ( strcmp( argv[1], "send" ) && strcmp( argv[1], "hear" ) && strcmp( argv[1], "both" ) ) )
     {
     fputs( USAGE, argc > 1 && ( ! strcmp( argv[1], "--help" ) || ! strcmp( argv[1], "-h" ) ) ? stdout : stderr );
     return argc > 1 && argv[1][0] == '-' ? 0 : 2;
     }
-  o.role = ! strcmp( argv[1], "send" ) ? 's' : 'h';
+  o.role = ! strcmp( argv[1], "send" ) ? 's' : ! strcmp( argv[1], "both" ) ? 'b' : 'h';
   gethostname( o.name, sizeof o.name - 1 );
 
   // the settings file first, so that the options win
@@ -1119,6 +1130,11 @@ int main( int argc, char **argv )
     if( ! strcmp( a, "--card" ) )
       {
       o.card = 1;
+      continue;
+      }
+    if( ! strcmp( a, "--until-full" ) )
+      {
+      o.until_full = 1;
       continue;
       }
     if( ! strcmp( a, "--far" ) )
@@ -1149,6 +1165,8 @@ int main( int argc, char **argv )
       o.start = number( a, v, 64, 1000000 );
     else if( ! strcmp( a, "--depth" ) )
       o.depth = number( a, v, A5CHUNK_MIN, A5CHUNK_MAX );
+    else if( ! strcmp( a, "--idle" ) )
+      o.idle = number( a, v, 0, 32 );
     else if( ! strcmp( a, "--buffer" ) )
       o.buffer = number( a, v, TICK_MS, 10000 );
     else if( ! strcmp( a, "--from" ) )
@@ -1172,8 +1190,12 @@ int main( int argc, char **argv )
     die( "a room and a password are needed: --room and --key-file, or the settings file" );
   if( ! o.meet[0] && ! o.peer[0] && ! o.port )
     die( "no way to meet: give --meet or --peer, or --port and let the other side use --peer" );
-  if( isatty( ( o.role == 's' ) ? 0 : 1 ) )
-    die( ( o.role == 's' ) ? "sound is wanted on stdin" : "the sound goes to stdout: send it to a file or a program" );
+  if( o.role != 'h' && isatty( 0 ) )
+    die( "sound is wanted on stdin" );
+  if( o.role != 's' && isatty( 1 ) )
+    die( "the sound goes to stdout: send it to a file or a program" );
+  if( o.role == 'b' && ! o.store[0] )
+    die( "a folder for the store is needed: --store, or store= in the settings file" );
 
   struct sigaction act;
   memset( &act, 0, sizeof act );
@@ -1181,5 +1203,5 @@ int main( int argc, char **argv )
   sigaction( SIGINT, &act, NULL );
   sigaction( SIGTERM, &act, NULL );
   signal( SIGPIPE, SIG_IGN );
-  return ( o.role == 's' ) ? run_send( &o ) : run_hear( &o );
+  return o.role == 'b' ? run_both( &o ) : o.role == 's' ? run_send( &o ) : run_hear( &o );
   }
