@@ -311,7 +311,7 @@ bin/test_gate: tests/test_gate.c build/gate.o
 UNIT = test_helpers test_chip test_codec test_takefile test_keeper test_job test_faults test_golden test_mixparse test_gate test_mix \
        test_store test_tank test_tick test_sync test_core test_stream test_pack test_keep test_both
 ENDS = test_cal.sh test_runner.sh test_sdl.sh test_recover.sh test_start.sh test_export.sh test_import.sh test_web.sh \
-       test_click.sh test_tream.sh test_embed.sh test_pure.sh test_rebuild.sh test_ur22c.py
+       test_click.sh test_tream.sh test_duplex.sh test_embed.sh test_pure.sh test_rebuild.sh test_ur22c.py
 test: all $(UNIT:%=bin/%)
 	tests/run.sh $(ENDS:%=tests/%) $(UNIT:%=bin/%)
 
