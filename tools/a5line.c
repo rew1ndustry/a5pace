@@ -87,8 +87,10 @@ int main( int argc, char **argv )
 
   if( argc < 3 || a5meet_find( argv[2], &to ) )
     {
-    fprintf( stderr, "a5line PORT HOST:PORT [rate=KBIT] [rate_up=KBIT] [queue=MS] [delay=MS] [jitter=MS] [loss=PERCENT] [up=0|1] "
-                     "[AT:name=value ...]\n" );
+    fprintf(
+        stderr,
+        "a5line PORT HOST:PORT [rate=KBIT] [rate_up=KBIT] [queue=MS] [delay=MS] [jitter=MS] [loss=PERCENT] [up=0|1] "
+        "[AT:name=value ...]\n" );
     return 2;
     }
   for( int i = 3; i < argc; i++ )
