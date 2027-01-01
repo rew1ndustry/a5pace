@@ -275,6 +275,7 @@ bin/a5tream: src/a5tream.c build/a5both.o build/a5fill.o build/a5net.o build/a5m
 a5tream: bin/a5tream
 check-a5tream: bin/a5tream bin/a5line bin/streamcheck
 	tests/test_tream.sh
+	tests/test_duplex.sh
 install-a5tream: bin/a5tream
 	@mkdir -p $(PREFIX)/bin
 	install -m 755 bin/a5tream $(PREFIX)/bin/
