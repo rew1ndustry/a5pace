@@ -2,10 +2,12 @@
    another, and back, as slowly and as badly as it is told. each client gets its own way through. a developer's tool,
    not installed
 
-     a5line PORT HOST:PORT [rate=KBIT] [queue=MS] [delay=MS] [jitter=MS] [loss=PERCENT] [up=0|1] [AT:name=value ...]
+     a5line PORT HOST:PORT [rate=KBIT] [rate_up=KBIT] [queue=MS] [delay=MS] [jitter=MS] [loss=PERCENT] [up=0|1]
+            [AT:name=value ...]
 
-   rate and queue are for the way back to the client (the way the sound goes): a queue longer than queue ms drops
-   packets, as a router does. delay, jitter, loss and up are for both ways. AT: seconds after the start when a setting
+   rate is for the way back to the client (the way the sound goes from a sender), rate_up for the way from the client,
+   both in kbit/s, 0: no limit. each way has a queue of its own: longer than queue ms, and it drops packets, as a router
+   does. delay, jitter, loss and up are for both ways. AT: seconds after the start when a setting
    changes, as 10:rate=300. it can also be told while it runs, by lines on stdin */
 #include <arpa/inet.h>
 #include <fcntl.h>
@@ -37,7 +39,7 @@ typedef struct
   char set[40];
   } Change;
 
-static int rate = 0, queue_ms = 300, delay = 0, jitter = 0, up = 1;
+static int rate = 0, rate_up = 0, queue_ms = 300, delay = 0, jitter = 0, up = 1;
 static double loss = 0;
 
 // microseconds
@@ -53,10 +55,12 @@ static int set( const char *s )
   {
   double v;
   char name[20];
-  if( sscanf( s, "%19[a-z]=%lf", name, &v ) != 2 )
+  if( sscanf( s, "%19[a-z_]=%lf", name, &v ) != 2 )
     return -1;
   if( ! strcmp( name, "rate" ) )
     rate = (int)v;
+  else if( ! strcmp( name, "rate_up" ) )
+    rate_up = (int)v;
   else if( ! strcmp( name, "queue" ) )
     queue_ms = (int)v;
   else if( ! strcmp( name, "delay" ) )
@@ -78,12 +82,12 @@ int main( int argc, char **argv )
   static Change change[CHANGES];
   struct sockaddr_in to, me, client[CLIENTS];
   int way[CLIENTS], clients = 0, n_held = 0, changes = 0, talk = 1;
-  int64_t clear[CLIENTS] = { 0 }, start = now_us(), dropped = 0, passed = 0;
+  int64_t clear[2][CLIENTS] = { { 0 } }, start = now_us(), dropped = 0, passed = 0;
   uint64_t order = 0;
 
   if( argc < 3 || a5meet_find( argv[2], &to ) )
     {
-    fprintf( stderr, "a5line PORT HOST:PORT [rate=KBIT] [queue=MS] [delay=MS] [jitter=MS] [loss=PERCENT] [up=0|1] "
+    fprintf( stderr, "a5line PORT HOST:PORT [rate=KBIT] [rate_up=KBIT] [queue=MS] [delay=MS] [jitter=MS] [loss=PERCENT] [up=0|1] "
                      "[AT:name=value ...]\n" );
     return 2;
     }
@@ -188,16 +192,17 @@ int main( int argc, char **argv )
         k->due = now + delay * (int64_t)1000 + (int64_t)( drand48() * jitter * 1000 );
         k->order = order++;
         int drop = ! up || drand48() * 100 < loss || n_held == HELD;
-        if( k->back && rate && ! drop )
+        int most = k->back ? rate : rate_up;
+        if( most && ! drop )
           {
-          int64_t *c = clear + k->client;
+          int64_t *c = clear[k->back] + k->client;
           if( *c < now )
             *c = now;
           if( *c - now > queue_ms * (int64_t)1000 )
             drop = 1;
           else
             {
-            *c += ( k->n + 28 ) * (int64_t)8000 / rate;
+            *c += ( k->n + 28 ) * (int64_t)8000 / most;
             k->due += *c - now;
             }
           }
