@@ -1,0 +1,44 @@
+# a5tream both ways, with a store
+
+Agreed with James on 2026-12-31. Branch `a5tream-duplex`. Being built: nothing here is in the installed `a5tream` yet.
+
+## What it must do
+
+- Sound goes both ways at once, sample accurate. Every sample keeps its sender's own number, and nothing is stretched.
+- Silence is played only where sound could not be there in time.
+- Each packet has as many low bits masked as the line needs.
+- Both sides keep everything in a store. The missing bits follow when there is room, until both sides have the master, bit for bit.
+
+## Rules
+
+- Live sound goes first. Filling in gets what is left of the line.
+- **Idle:** when the input stays below a set level for a few seconds, live sound drops to the fewest bits, and filling in gets the rest. The quiet sound is stored in full and filled in like any other.
+- Live sound never waits for the disk.
+- The store survives a kill and a power cut, and loses about a second of one's own sound at most.
+- a5pace is not touched. Finished runs can become takes later.
+
+## Blocks and packets
+
+A block is 160 frames (3.3 ms), 60 to a tick. Even with all 32 bits it fits in one packet, so a packet never needs another one to be decoded. With fewer bits, one packet carries several blocks. One packet has one mask.
+
+Measured on 20 s of each of 8 real takes, in kbit/s, without packet heads:
+
+| Frames coded together | 12 bits | 16 bits | 24 bits | 32 bits |
+|---|---|---|---|---|
+| 160 | 643 | 1017 | 1762 | 2059 |
+| 480 | 591 | 966 | 1717 | 2032 |
+| 1200 | 562 | 936 | 1690 | 2026 |
+| 9600 (a tick, as today) | 480 | 846 | 1603 | 2038 |
+
+Bits are counted down from the peak of what is coded together, so the rows of fewer bits are not exactly the same sound.
+
+Low bits that are sent later go as they are, because they do not compress. Sending 12 bits first and the rest later took about 1% more than all at once, and 8 bits first about 5% more.
+
+## Who does what
+
+- Opus: packets, both ways in one program, the throttle, filling in. Review and merging.
+- Sonnet: the store (`include/a5keep.h`), the two-way, cut and kill tests, `streamcheck`, and the user docs.
+
+## The main test
+
+Two programs send to each other over `bin/a5line`, which is slowed, cut, and one program is killed midway. Once idle, each store holds the other side's sound exactly as the other side's own store holds it. After a kill, the original is what the killed side's store holds when it is started again.
