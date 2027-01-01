@@ -281,6 +281,13 @@ static void take_all( Both *b, int64_t now )
         mine = 1;
         }
       }
+
+    // it reports to us, so it knows us: as good as a hello, and there are 20 a second
+    if( ! b->with && n >= 35 && d[0] == REPORT && ! memcmp( d + 1, b->net.id, 8 ) )
+      {
+      meet( b, p + 4, &from, now );
+      mine = 1;
+      }
     if( ! n || ! mine )
       continue;
 
