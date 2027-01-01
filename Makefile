@@ -262,8 +262,8 @@ bin/a5hell: src/a5hell.c build/a5term.o build/a5map.o build/a5mixer.o build/ctlc
 	$(CC) $(CFLAGS) $(INC) -o $@ src/a5hell.c build/a5term.o build/a5map.o build/a5mixer.o build/ctlclient.o build/aspjson.o
 
 # live sound over the network (docs/A5TREAM.md). the parts that decide are apart from the sockets, so tests can drive them
-STREAM = build/a5seal.o build/a5chunk.o build/a5rate.o build/a5jit.o
-build/a5seal.o build/a5chunk.o build/a5rate.o build/a5jit.o build/a5meet.o: build/%.o: src/%.c
+STREAM = build/a5pack.o build/a5seal.o build/a5chunk.o build/a5rate.o build/a5jit.o
+build/a5pack.o build/a5seal.o build/a5chunk.o build/a5rate.o build/a5jit.o build/a5meet.o: build/%.o: src/%.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(INC) -c -o $@ $<
 # a5tream stands alone: no database, so that a machine that only listens needs little
@@ -282,6 +282,9 @@ install-a5tream: bin/a5tream
 bin/test_stream: tests/test_stream.c $(STREAM) build/libaspace.a $(SQL_OBJ)
 	@mkdir -p bin
 	$(CC) $(CFLAGS) $(INC) -o $@ tests/test_stream.c $(STREAM) build/libaspace.a $(SQL_OBJ) $(FLAC_LIBS) $(SQL_LIBS)
+bin/test_pack: tests/test_pack.c build/a5pack.o build/codec_$(CODEC).o
+	@mkdir -p bin
+	$(CC) $(CFLAGS) $(INC) -o $@ tests/test_pack.c build/a5pack.o build/codec_$(CODEC).o $(FLAC_LIBS)
 # a bad line in a box, and a sound that can be checked: for testing only
 bin/a5line: tools/a5line.c build/a5meet.o build/a5seal.o build/sha256.o
 	@mkdir -p bin
@@ -299,7 +302,7 @@ bin/test_gate: tests/test_gate.c build/gate.o
 
 # the tests, several at once (tests/run.sh; JOBS=1 for one at a time). each makes its own artist, not yours
 UNIT = test_helpers test_chip test_codec test_takefile test_keeper test_job test_faults test_golden test_mixparse test_gate test_mix \
-       test_store test_tank test_tick test_sync test_core test_stream
+       test_store test_tank test_tick test_sync test_core test_stream test_pack
 ENDS = test_cal.sh test_runner.sh test_sdl.sh test_recover.sh test_start.sh test_export.sh test_import.sh test_web.sh \
        test_click.sh test_tream.sh test_embed.sh test_pure.sh test_rebuild.sh test_ur22c.py
 test: all $(UNIT:%=bin/%)
