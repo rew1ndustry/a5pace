@@ -105,6 +105,29 @@ Each stage is tested before the next one starts.
 
 **Who does what:** I would design the messages, the event format, the signing and stage 4 with Opus. Most of the rest can go to Sonnet, one item per thread.
 
+## Ideas for a5muse, not decided (2026-12-31)
+
+From a talk between James and Claude, after the two-way link (`a5tream both`) was built. Nothing here changes the stages above.
+
+**No relay on the web server.** Live sound passed on by a server needs a program that stays running and handles UDP. Ordinary web hosting runs PHP only while it answers a request, and is unlikely to allow more. So what the server does must be possible in PHP and SQL alone. The terms of the account have not been checked.
+
+**Several players, directly.** The meeting page could give each player the addresses of all the others, and the sound would go straight between them. For the server this is little work. `both` is made for two machines now, so the program needs more: an ear and a store for each of the others.
+
+**The lines set the limit.** Live at full quality, each further player costs about 2.5 Mbit/s in each direction:
+
+| players | each sends | each receives |
+|---|---|---|
+| 2 | 2.5 Mbit/s | 2.5 Mbit/s |
+| 3 | 5 Mbit/s | 5 Mbit/s |
+| 4 | 7.5 Mbit/s | 7.5 Mbit/s |
+
+- A line of 5 Mbit/s is full with three players. After that the live sound has fewer bits, and the rest follows into the stores, as it does between two.
+- Three or four players look possible. This is a calculation: more than two have not been tried.
+
+**Where the store on the server helps.** With direct sound only, players must be there at the same time to get each other's recordings. The store of stage 2 removes that. Full quality is up to about 1.1 GB an hour for each player at that rate, so its space and traffic limits matter.
+
+**If direct sound fails.** Some pairs of routers let nothing through, and there is no fallback for live sound. A small rented server of our own could run a relay, at some cost in money and delay. Wait for more trials between real homes first.
+
 ## Stage 1 design: whose take is it
 
 These are settled, so that the items below fit together.
