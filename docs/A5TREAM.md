@@ -80,6 +80,58 @@ To try it by hand, open a control port with `--ctl 47310` and send it a line:
 - **A buffer that is too short** grows by itself, by 2 ticks at a time, up to `--most` (5000 ms). It waits only where there would have been silence anyway, so nothing is lost, but the sound is then heard later than before. It does not shrink until a new stream begins. With `--most` the same as `--buffer` it never grows, and the sound always keeps its place.
 - **Two clocks that differ:** sound cards are never exactly alike, so after some hours the buffer runs empty or full. The listener then puts in or leaves out whole ticks. It never stretches the sound. The count of such moves is `shifts` in the figures.
 
+## Both ways at once, and kept
+
+`a5tream both` sends and hears in one program, between two machines. Each side also keeps everything, its own sound and the other's, in a folder called the store. What the line could not carry in time follows later, until both stores hold both sides' sound at all 32 bits, bit for bit.
+
+On one machine:
+
+```
+arecord -q -t raw -f S32_LE -r 48000 -c 2 --buffer-time=500000 | a5tream both --store ~/a5store --card | aplay -q -t raw -f S32_LE -r 48000 -c 2 --buffer-time=500000
+```
+
+The other machine runs the same line, with the same room and password. The folder can also be named in the settings file, as `store=`. Wear headphones, so that you do not send back what you hear.
+
+- A room has two machines, no more.
+- Without `--card` the machine's clock sets the pace, and the input can be a file: `a5tream both --store DIR --until-full < mine.pcm > theirs.pcm`.
+- `--until-full` stops by itself when both inputs have ended and both stores have everything. After the input ends, this can take a while on a slow line, and what comes out meanwhile is silence.
+- Without `--until-full` it runs until it is stopped, with Ctrl-C or `QUIT` on the control port.
+- When your own input has been quiet for 3 s, live sound drops to the fewest bits, and most of the line goes to filling in. `--idle BITS` sets what counts as quiet (default 20, about -72 dB), and `--idle 0` never does this.
+- The other options of sending and hearing work here too: `--max`, `--depth`, `--buffer`, `--most`, `--ctl`, `-v`.
+
+The sound you hear is what arrived in time, so it can have fewer bits than the original, and gaps. The store is what gets completed afterwards.
+
+### Room on the disk
+
+The store takes 1.4 GB an hour for each direction, so 2.8 GB an hour on each machine. Nothing is ever removed from it by `a5tream`.
+
+### What is in the store
+
+A run is one start of one program. Each run is two files, in a folder named for the player:
+
+- `RUN.s32`: the sound, in the same form as the input. What never arrived is silence.
+- `RUN.map`: for every block of 3.3 ms, how many low bits are still missing, and a check sum.
+
+The file `me` holds your own player name. This shows it:
+
+```
+od -An -tx1 ~/a5store/me | tr -d ' \n'
+```
+
+The folder with that name holds your own runs, and the other folder the other side's. A `.s32` file can be played as it is:
+
+```
+aplay -t raw -f S32_LE -r 48000 -c 2 RUN.s32
+```
+
+Only one program at a time can use a store.
+
+### If it stops, or the power fails
+
+The store survives both. About the last second of sound can be lost. Start the same command again with the same folder: it begins a new run, and the two sides go on filling in what they still lack of the old ones. What the other side had heard of your last second, and you no longer have, stays as it arrived there.
+
+A run can be 31 hours at most. After that the sound is still sent, but not stored.
+
 ## The figures of a listener
 
 ```
@@ -126,9 +178,11 @@ bin/streamcheck make 60 > in.pcm
 bin/streamcheck check out.pcm out.map
 ```
 
-`tests/test_tream.sh` puts these together.
+`a5line` limits the way back to the client with `rate=`, and the way from it with `rate_up=`. `streamcheck check` also reads the maps that `both` writes, where each block of a tick has a mask of its own.
+
+`tests/test_tream.sh` puts these together for `send` and `hear`, and `tests/test_duplex.sh` for `both`. How `both` works is in `A5TREAM-DUPLEX.md`, and the store in `include/a5keep.h`.
 
 ## Not yet
 
-- The missing low bits are not sent later. A listener hears the reduced version, and nothing keeps the full master at the far end. That belongs to stages 3 and 4 of `A5TREAM-PLAN.md`.
+- With `send` and `hear`, the missing low bits are not sent later, and nothing is kept at the far end. `both` does this, between two machines only.
 - a5pace and a5tream are joined by a pipe only. Takes do not go into another player's loop yet.
