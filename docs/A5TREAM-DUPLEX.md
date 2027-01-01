@@ -1,6 +1,13 @@
 # a5tream both ways, with a store
 
-Agreed with James on 2026-12-31. Branch `a5tream-duplex`. `a5tream both` runs, and was tried on 2026-12-31 with test sound between two machines: 60 s both ways over the home network and over a satellite line with no gaps, and then on that line at 1000 kbit/s, with one side frozen for 4 s, killed and started again. Each time both stores ended the same. It is not installed yet, and has not been tried with sound cards, or for hours.
+Agreed with James on 2026-12-31. Branch `a5tream-duplex`. `a5tream both` runs, and was tried on 2026-12-31 with test sound between two machines: 60 s both ways over the home network and over a satellite line with no gaps, and then on that line at 1000 kbit/s, with one side frozen for 4 s, killed and started again. Each time both stores ended the same. Then an hour with a real card at one end: a low-cost USB headset with its microphone tucked into the right earpiece, so that quiet chirps went there and came back.
+
+- No gap and no missing block in the hour, in either direction.
+- The round trip was 3.43 s, most of it buffers, and stayed in the same place to the sample.
+- The headset's clock ran 17 millionths slow against the other machine's. That is one tick of 0.2 s in about three hours.
+- Both stores were the same afterwards.
+
+Not tried yet: cards at both ends, a full disk, and a far site.
 
 ```
 a5tream both --store DIR [options] < sound > sound

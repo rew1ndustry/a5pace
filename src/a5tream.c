@@ -985,6 +985,7 @@ static const char USAGE[] =
     "a5tream hear [options] > sound     hear it: the count of samples is exact, and silence fills whatever did not "
     "come\n"
     "a5tream both --store DIR [options] < sound > sound     both at once, with one other. each keeps all in a store\n"
+    "a5tream NAME [options]     run with the settings saved as ~/.local/etc/a5tream/NAME.conf\n"
     "\n"
     "  --room NAME         the room. both sides need the same room and password\n"
     "  --key-file FILE     the password is the first line of this file\n"
@@ -1089,6 +1090,31 @@ static int number( const char *name, const char *v, int least, int most )
   return (int)n;
   }
 
+// a5tream NAME: settings saved under a name (~/.local/etc/a5tream/NAME.conf) belong to a5tream-run.sh, which is beside
+// this program. comes back only if there are none of that name
+static void named( char **argv )
+  {
+  const char *name = argv[1], *home = getenv( "HOME" );
+  char conf[600], self[500], run[600];
+  size_t good = strspn( name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_" );
+  if( ! home || ! good || name[good] || name[0] == '-' || good > 64 )
+    return;
+  snprintf( conf, sizeof conf, "%s/.local/etc/a5tream/%s.conf", home, name );
+  if( access( conf, F_OK ) )
+    return;
+
+  ssize_t n = readlink( "/proc/self/exe", self, sizeof self - 1 );
+  self[n > 0 ? n : 0] = 0;
+  char *slash = strrchr( self, '/' );
+  if( slash )
+    *slash = 0;
+  snprintf( run, sizeof run, "%s/a5tream-run.sh", slash ? self : "." );
+  argv[0] = run;
+  execv( run, argv );
+  say( "%s is there, but %s cannot be run: %s", conf, run, strerror( errno ) );
+  exit( 2 );
+  }
+
 int main( int argc, char **argv )
   {
   Options o;
@@ -1100,6 +1126,8 @@ int main( int argc, char **argv )
   o.idle = 20;
   if( argc < 2 || ( strcmp( argv[1], "send" ) && strcmp( argv[1], "hear" ) && strcmp( argv[1], "both" ) ) )
     {
+    if( argc > 1 )
+      named( argv );
     fputs( USAGE, argc > 1 && ( ! strcmp( argv[1], "--help" ) || ! strcmp( argv[1], "-h" ) ) ? stdout : stderr );
     return argc > 1 && argv[1][0] == '-' ? 0 : 2;
     }
