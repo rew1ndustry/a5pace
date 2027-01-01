@@ -1,0 +1,156 @@
+#!/bin/bash
+# a5tream NAME, a5tream-run.sh and a5tream-setup.sh, with a make-believe arecord and aplay: no card is touched
+cd "$(dirname "$0")/.." || exit 1
+W=$(mktemp -d)
+trap 'kill $(jobs -p) 2> /dev/null; wait 2> /dev/null; rm -rf "$W"' EXIT
+
+ROOT=$PWD
+BASE=$(( 20000 + RANDOM % 9000 ))
+mkdir -p "$W/bin" "$W/home/.local/etc/a5tream"
+
+# records silence at the speed of a card, and fails for a card called Gone
+cat > "$W/bin/arecord" << 'F'
+#!/bin/bash
+[ "$1" = -l ] && { echo "card 0: Fake [Fake card], device 0: x [x]"; exit 0; }
+case "$*" in *Gone*) echo "no such card" >&2; exit 1 ;; esac
+seconds=0
+while [ $# -gt 0 ]; do [ "$1" = -d ] && seconds=$2; shift; done
+[ "$seconds" != 0 ] && exec head -c $(( seconds * 384000 )) /dev/zero
+while true; do
+  head -c 76800 /dev/zero
+  sleep 0.2
+done
+F
+
+# swallows what it is given, and fails for a card called Gone
+cat > "$W/bin/aplay" << 'F'
+#!/bin/bash
+[ "$1" = -l ] && { echo "card 0: Fake [Fake card], device 0: x [x]"; exit 0; }
+case "$*" in *Gone*) echo "no such card" >&2; exit 1 ;; esac
+[ "${!#}" = /dev/null ] && exit 0
+exec cat > /dev/null
+F
+
+chmod +x "$W/bin/arecord" "$W/bin/aplay"
+export PATH=$W/bin:$PATH
+export HOME=$W/home
+ETC=$HOME/.local/etc
+printf 'room=test\nkey=the right one\n' > "$ETC/a5tream.cfg"
+chmod 600 "$ETC/a5tream.cfg"
+
+# say what did not hold
+fail() {
+  echo "NOT SO: $*"
+  touch "$W/failed"
+}
+
+# conf NAME LINES...: write the settings of NAME
+conf() {
+  name=$1
+  shift
+  printf '%s\n' "$@" > "$ETC/a5tream/$name.conf"
+}
+
+# refused NAME WORDS: a5tream NAME ends with an error that holds WORDS
+refused() {
+  if out=$(timeout 10 "$ROOT/bin/a5tream" "$1" --show 2>&1); then
+    fail "$1 was not refused: $out"
+  fi
+
+  [[ $out == *"$2"* ]] || fail "$1: expected '$2', got: $out"
+}
+
+# the command line that comes of a file, and options that follow the name
+conf full "# a comment" "rec=hw:CARD=Fake" "play=plughw:CARD=Fake,DEV=1" from=left card_ms=200 max=900 "store=~/s x" \
+  peer=h:1 port=2
+shown=$("$ROOT/bin/a5tream" full --show --max 5)
+
+for want in "arecord -D hw:CARD=Fake" "--buffer-time=200000" "a5tream both --card --from left --max 900" \
+            "--peer h:1 --port 2" "--store $HOME/s\\ x --max 5" "aplay -D plughw:CARD=Fake\\,DEV=1"; do
+  [[ $shown == *"$want"* ]] || fail "--show lacks '$want': $shown"
+done
+
+conf out "rec=hw:CARD=Fake"
+[[ $("$ROOT/bin/a5tream" out --show) == *"a5tream send"* ]] || fail "only rec= should send"
+conf in "play=default"
+[[ $("$ROOT/bin/a5tream" in --show) == *"a5tream hear --card"* ]] || fail "only play= should hear"
+
+# files that must not be believed
+conf bad1 "rec=file:'|touch $W/run'"
+refused bad1 "cannot be"
+conf bad2 "rec=hw:0" 'x=$(touch '"$W"'/run)'
+refused bad2 "no setting"
+conf bad3 "rec=hw:0" 'max=$(touch '"$W"'/run)'
+refused bad3 "cannot be"
+conf bad4 "before=rm -rf x" "rec=hw:0"
+refused bad4 "cannot be"
+conf bad5 "from=left"
+refused bad5 "names no card"
+[ -e "$W/run" ] && fail "something in a settings file was run"
+refused nosuch "a5tream send [options]"
+
+# a missing card is said plainly, and nothing starts
+conf gone "rec=hw:CARD=Gone" "port=$BASE"
+
+if out=$(timeout 10 bin/a5tream gone 2>&1); then
+  fail "a missing card was not refused"
+fi
+
+[[ $out == *"cannot open hw:CARD=Gone"* ]] || fail "a missing card: $out"
+
+# two sides by name, then stopped: both close their stores and leave nothing behind
+conf left "rec=hw:CARD=Fake" "play=hw:CARD=Fake" "store=$W/sl" "port=$BASE" "peer=127.0.0.1:$(( BASE + 1 ))"
+conf right "rec=hw:CARD=Fake" "play=hw:CARD=Fake" "store=$W/sr" "port=$(( BASE + 1 ))" "peer=127.0.0.1:$BASE"
+
+# job control, so that the background scripts do not start with interrupt ignored
+set -m
+bin/a5tream left -v > "$W/left.log" 2>&1 &
+L=$!
+bin/a5tream right -v > "$W/right.log" 2>&1 &
+R=$!
+set +m
+
+sleep 5
+kill -INT $L
+kill -TERM $R
+
+for side in "left $L" "right $R"; do
+  set -- $side
+
+  for i in $(seq 100); do
+    kill -0 $2 2> /dev/null || break
+    sleep 0.1
+  done
+
+  if kill -0 $2 2> /dev/null; then
+    fail "$1 did not stop"
+    kill -KILL $2
+  else
+    wait $2 || fail "$1 ended with an error: $(tail -5 "$W/$1.log")"
+  fi
+done
+
+grep -q 'recording stopped' "$W/left.log" && fail "a stop by hand was told as a fault"
+[ -n "$(ls "$W/sl" 2> /dev/null)" ] || fail "the store of left is empty"
+sleep 0.5
+pgrep -f "$W" > /dev/null && fail "processes were left: $(pgrep -af "$W")"
+
+# setup: the answers of one run, and return to keep them in the next
+export A5TREAM_ASK=pipe
+printf '%s\n' 1 1 none left none 18 h:5 7 800 none "$W/st" |
+  timeout 60 bin/a5tream-setup.sh made > "$W/setup.log" 2>&1 || fail "setup failed: $(cat "$W/setup.log")"
+
+want=$'rec=hw:CARD=Fake\nplay=hw:CARD=Fake\nfrom=left\nmax=800\nidle=18\nstore='"$W"$'/st\npeer=h:5\nport=7'
+got=$(grep -v '^#' "$ETC/a5tream/made.conf")
+[ "$(sort <<< "$got")" = "$(sort <<< "$want")" ] || fail "setup wrote: $got"
+
+printf '%s\n' "" "" none "" none "" "" "" "" "" "" |
+  timeout 60 bin/a5tream-setup.sh made > "$W/setup2.log" 2>&1 || fail "setup again failed: $(cat "$W/setup2.log")"
+[ "$(grep -v '^#' "$ETC/a5tream/made.conf")" = "$got" ] || fail "return did not keep the settings"
+
+if timeout 10 bin/a5tream-setup.sh made < /dev/null > /dev/null 2>&1; then
+  fail "setup went on with no answers"
+fi
+
+[ ! -e "$W/failed" ] || exit 1
+echo "a5tream NAME, run and setup hold"

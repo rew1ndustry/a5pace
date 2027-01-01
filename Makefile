@@ -57,7 +57,7 @@ bin/embed: examples/embed.c build/libaspace.a $(SQL_OBJ)
 	@mkdir -p bin
 	$(CC) $(CFLAGS) $(INC) $(SQL_CFLAGS) $(CODEC_CFLAGS) -o $@ examples/embed.c build/libaspace.a $(SQL_OBJ) $(FLAC_LIBS) $(SQL_LIBS)
 
-all: bin/embed bin/a5tream bin/a5line bin/streamcheck bin/a5web bin/a5create bin/a5click bin/a5export bin/a5import bin/a5recover bin/a5rebuild bin/a5peaks bin/a5tune bin/gateprobe bin/a5pace bin/a5control bin/a5hell bin/aspflac bin/aspstore bin/asptank bin/test_store bin/test_tank bin/test_sync bin/test_core bin/test_job bin/test_mix bin/test_gate bin/test_codec bin/test_takefile bin/test_keeper
+all: bin/embed bin/a5tream bin/a5tream-run.sh bin/a5tream-setup.sh bin/a5line bin/streamcheck bin/a5web bin/a5create bin/a5click bin/a5export bin/a5import bin/a5recover bin/a5rebuild bin/a5peaks bin/a5tune bin/gateprobe bin/a5pace bin/a5control bin/a5hell bin/aspflac bin/aspstore bin/asptank bin/test_store bin/test_tank bin/test_sync bin/test_core bin/test_job bin/test_mix bin/test_gate bin/test_codec bin/test_takefile bin/test_keeper
 
 $(FLACLIB):
 	cmake -S $(FLACDIR) -B build/flac -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DWITH_OGG=OFF \
@@ -272,13 +272,20 @@ bin/a5tream: src/a5tream.c build/a5both.o build/a5fill.o build/a5net.o build/a5m
 	@mkdir -p bin
 	$(CC) $(CFLAGS) $(INC) -o $@ src/a5tream.c build/a5both.o build/a5fill.o build/a5net.o build/a5meet.o build/ctlsrv.o $(STREAM) $(STREAM_BASE) $(FLAC_LIBS) -lpthread
 # only that: build it, prove it on this machine, put it in place
-a5tream: bin/a5tream
-check-a5tream: bin/a5tream bin/a5line bin/streamcheck
+# the scripts that run a5tream by name, beside the program as when installed
+bin/a5tream-%.sh: tools/a5tream-%.sh
+	@mkdir -p bin
+	install -m 755 $< $@
+
+SCRIPTS = bin/a5tream-run.sh bin/a5tream-setup.sh
+a5tream: bin/a5tream $(SCRIPTS)
+check-a5tream: bin/a5tream $(SCRIPTS) bin/a5line bin/streamcheck
+	tests/test_launch.sh
 	tests/test_tream.sh
 	tests/test_duplex.sh
-install-a5tream: bin/a5tream
+install-a5tream: bin/a5tream $(SCRIPTS)
 	@mkdir -p $(PREFIX)/bin
-	install -m 755 bin/a5tream $(PREFIX)/bin/
+	install -m 755 bin/a5tream $(SCRIPTS) $(PREFIX)/bin/
 	@echo "installed a5tream in $(PREFIX)/bin"
 bin/test_stream: tests/test_stream.c $(STREAM) build/libaspace.a $(SQL_OBJ)
 	@mkdir -p bin
@@ -312,7 +319,7 @@ bin/test_gate: tests/test_gate.c build/gate.o
 UNIT = test_helpers test_chip test_codec test_takefile test_keeper test_job test_faults test_golden test_mixparse test_gate test_mix \
        test_store test_tank test_tick test_sync test_core test_stream test_pack test_keep test_both
 ENDS = test_cal.sh test_runner.sh test_sdl.sh test_recover.sh test_start.sh test_export.sh test_import.sh test_web.sh \
-       test_click.sh test_tream.sh test_duplex.sh test_embed.sh test_pure.sh test_rebuild.sh test_ur22c.py
+       test_click.sh test_tream.sh test_duplex.sh test_launch.sh test_embed.sh test_pure.sh test_rebuild.sh test_ur22c.py
 test: all $(UNIT:%=bin/%)
 	tests/run.sh $(ENDS:%=tests/%) $(UNIT:%=bin/%)
 
@@ -333,13 +340,13 @@ check-san: $(SAN_UNIT:%=bin/san/%) bin/san/test_faults
 
 gate-diff:
 	tests/gate_diff.sh $(FILES)
-install: bin/a5tream bin/a5web bin/a5pace bin/a5control bin/a5hell bin/a5tune bin/a5create bin/a5click bin/a5export bin/a5import bin/a5recover bin/a5rebuild bin/a5peaks bin/aspflac
+install: bin/a5tream bin/a5web bin/a5pace bin/a5control bin/a5hell bin/a5tune bin/a5create bin/a5click bin/a5export bin/a5import bin/a5recover bin/a5rebuild bin/a5peaks bin/aspflac bin/a5tream-run.sh bin/a5tream-setup.sh
 	@mkdir -p $(PREFIX)/bin
 	install -m 755 bin/a5pace bin/a5control bin/a5hell bin/a5web bin/a5tream $(PREFIX)/bin/
 	@if [ -x bin/a5sdl ]; then install -m 755 bin/a5sdl $(PREFIX)/bin/; fi
 	@mkdir -p $(PREFIX)/etc/a5web
 	install -m 644 web/index.html web/a5web.js $(PREFIX)/etc/a5web/
-	install -m 755 tools/a5card tools/a5doctor tools/a5play tools/a5cal tools/a5start tools/a5live $(PREFIX)/bin/
+	install -m 755 tools/a5card tools/a5doctor tools/a5play tools/a5cal tools/a5start tools/a5live bin/a5tream-run.sh bin/a5tream-setup.sh $(PREFIX)/bin/
 	install -m 755 bin/a5tune bin/a5create bin/a5click bin/a5export bin/a5import bin/a5recover bin/a5rebuild bin/a5peaks $(PREFIX)/bin/
 	install -m 755 bin/aspflac $(PREFIX)/bin/a5flac
 	install -m 755 tools/ur22c tools/a5ur22c.a5p $(PREFIX)/bin/

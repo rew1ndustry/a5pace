@@ -1,0 +1,378 @@
+#!/bin/bash
+# a5tream-run.sh NAME [--show] [a5tream options]
+#
+# runs a5tream with the settings saved as ~/.local/etc/a5tream/NAME.conf. it is what "a5tream NAME" starts
+# (docs/A5TREAM-LAUNCH.md). options that follow the name go to a5tream and win over the file. --show only prints
+# the command line.
+#
+# the file is read, never run: it may have come from somebody else.
+
+# the names a settings file may hold
+KNOWN="rec play from card_ms buffer most max depth idle store peer port meet stun name cfg before"
+
+# what was read, by name
+declare -A SET
+
+# a line to the player
+say() {
+  echo "a5tream: $*" >&2
+}
+
+# a fault that ends the script
+die() {
+  say "$*"
+  exit 2
+}
+
+# is NAME one that settings can be saved under
+good_name() {
+  case $1 in
+    send | hear | both | -*)
+      return 1
+      ;;
+  esac
+
+  [[ $1 =~ ^[A-Za-z0-9_-]{1,64}$ ]]
+}
+
+# where the settings of NAME are
+conf_file() {
+  echo "$HOME/.local/etc/a5tream/$1.conf"
+}
+
+# a path as written in the file: a leading ~/ is the home folder
+full_path() {
+  case $1 in
+    "~/"*)
+      echo "$HOME/${1#??}"
+      ;;
+    *)
+      echo "$1"
+      ;;
+  esac
+}
+
+# only plain sound cards: other alsa device strings can write files and start programs
+good_device() {
+  [[ $1 =~ ^(default|pulse|pipewire|(plug)?hw:[A-Za-z0-9_=,]+)$ ]]
+}
+
+# is VALUE right for NAME. an empty value is the same as no line at all
+good_value() {
+  local name=$1
+  local value=$2
+
+  [ -n "$value" ] || return 0
+
+  case $name in
+    rec | play)
+      good_device "$value"
+      ;;
+    from)
+      [[ $value =~ ^(left|right|both)$ ]]
+      ;;
+    card_ms | buffer | most | max | depth | idle | port)
+      [[ $value =~ ^[0-9]{1,7}$ ]]
+      ;;
+    before)
+      [ "$value" = ur22c-loopback-off ]
+      ;;
+    *)
+      return 0
+      ;;
+  esac
+}
+
+# read a settings file into SET. 0 ok, 1 with a word about the first thing wrong
+read_conf() {
+  local file=$1
+  local line
+  local name
+  local value
+
+  SET=()
+
+  if [ ! -r "$file" ]; then
+    say "cannot read $file"
+    return 1
+  fi
+
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}
+
+    case $line in
+      "" | "#"*)
+        continue
+        ;;
+      *=*)
+        ;;
+      *)
+        say "$file: not name=value: $line"
+        return 1
+        ;;
+    esac
+
+    name=${line%%=*}
+    value=${line#*=}
+
+    if [[ " $KNOWN " != *" $name "* ]] || [[ $name == *" "* ]]; then
+      say "$file: no setting $name"
+      return 1
+    fi
+
+    if ! good_value "$name" "$value"; then
+      say "$file: $name cannot be $value"
+      return 1
+    fi
+
+    SET[$name]=$value
+  done < "$file"
+
+  return 0
+}
+
+# a setting, or nothing
+get() {
+  echo "${SET[$1]:-}"
+}
+
+# send, hear or both: by which cards are named
+mode_of() {
+  if [ -n "$(get rec)" ] && [ -n "$(get play)" ]; then
+    echo both
+  elif [ -n "$(get rec)" ]; then
+    echo send
+  elif [ -n "$(get play)" ]; then
+    echo hear
+  fi
+}
+
+# the three command lines, in the arrays REC, TREAM and PLAY. $1: the a5tream program, $2: the name
+build() {
+  local program=$1
+  local name=$2
+  local mode
+  local us
+  local option
+
+  mode=$(mode_of)
+  us=$(( $(get card_ms | grep . || echo 500) * 1000 ))
+
+  REC=()
+  PLAY=()
+  TREAM=("$program" "$mode")
+
+  if [ "$mode" != hear ]; then
+    REC=(arecord -D "$(get rec)" -q -t raw -f S32_LE -r 48000 -c 2 "--buffer-time=$us")
+  fi
+
+  if [ "$mode" != send ]; then
+    PLAY=(aplay -D "$(get play)" -q -t raw -f S32_LE -r 48000 -c 2 "--buffer-time=$us")
+    TREAM+=(--card)
+  fi
+
+  if [ -n "$(get cfg)" ]; then
+    TREAM+=(--config "$(full_path "$(get cfg)")")
+  fi
+
+  for option in from buffer most max depth idle peer port meet stun name; do
+    if [ -n "$(get $option)" ]; then
+      TREAM+=("--$option" "$(get $option)")
+    fi
+  done
+
+  if [ "$mode" = both ]; then
+    option=$(get store)
+    TREAM+=(--store "$(full_path "${option:-~/a5tream/$name}")")
+  fi
+}
+
+# the folder given to --store, if there is one
+store_of() {
+  local i
+  local folder=""
+
+  for (( i = 0; i < ${#TREAM[@]} - 1; i++ )); do
+    if [ "${TREAM[i]}" = --store ]; then
+      folder=${TREAM[i + 1]}
+    fi
+  done
+
+  echo "$folder"
+}
+
+# make the store's folder and say how long the disk will last
+show_space() {
+  local folder=$1
+  local free
+
+  mkdir -p "$folder" || die "cannot make the store $folder"
+  free=$(df -Pk "$folder" | awk 'NR == 2 { print int( $4 / 1048576 ) }')
+  say "store $folder: $free GB free, about $(( free * 10 / 28 )) hours both ways"
+}
+
+# can the card be had at all. $1: rec or play, $2: the device. nothing is heard from the speakers
+try_card() {
+  local why
+
+  if [ "$1" = rec ]; then
+    why=$(arecord -D "$2" -q -t raw -f S32_LE -r 48000 -c 2 -d 1 2>&1 > /dev/null < /dev/null)
+  else
+    why=$(aplay -D "$2" -q -t raw -f S32_LE -r 48000 -c 2 /dev/null 2>&1 > /dev/null < /dev/null)
+  fi
+
+  if [ $? != 0 ]; then
+    say "cannot open $2: $why"
+    say "is it plugged in, and does a5pace, Reaper, Audacity or another a5tream have it? a5tream-setup.sh lists the cards"
+    return 1
+  fi
+
+  return 0
+}
+
+# what arecord or aplay said, without the noise of being stopped
+their_words() {
+  grep -v -E 'Interrupted system call|Aborted by signal' "$1" >&2
+}
+
+# the recording end of the pipe, with a word if it ends by itself
+record() {
+  "${REC[@]}" 2> "$TMP/rec"
+
+  if [ ! -e "$TMP/stop" ]; then
+    say "the recording stopped"
+    their_words "$TMP/rec"
+  fi
+}
+
+# the playing end of the pipe, with a word if it ends by itself
+playback() {
+  "${PLAY[@]}" 2> "$TMP/play"
+
+  if [ $? != 0 ] && [ ! -e "$TMP/stop" ]; then
+    say "the playing stopped"
+    their_words "$TMP/play"
+  fi
+}
+
+# a5tream in the middle, its exit status kept
+middle() {
+  "${TREAM[@]}"
+  echo $? > "$TMP/status"
+}
+
+# stop the whole pipe. interrupt is what a5tream closes its store on
+stop() {
+  : > "$TMP/stop"
+  kill -INT -- "-$GROUP" 2> /dev/null
+}
+
+# run the pipe, wait for all of it, and give a5tream's exit status
+run_pipe() {
+  TMP=$(mktemp -d) || die "no temporary folder"
+  trap 'rm -rf "$TMP"' EXIT
+
+  # job control: the pipe gets a process group of its own, so that it can be stopped as one
+  set -m
+
+  case $1 in
+    both)
+      record | middle | playback &
+      ;;
+    send)
+      record | middle &
+      ;;
+    hear)
+      middle | playback &
+      ;;
+  esac
+
+  GROUP=$(jobs -p)
+  set +m
+  trap stop INT TERM HUP
+
+  # a signal ends a wait early, so wait until nothing of the pipe is left
+  while kill -0 -- "-$GROUP" 2> /dev/null; do
+    wait 2> /dev/null
+  done
+
+  return "$(cat "$TMP/status" 2> /dev/null || echo 1)"
+}
+
+# check, build and run
+main() {
+  local here
+  local program
+  local name
+  local file
+  local mode
+  local show=0
+  local arg
+  local extra=()
+
+  here=$(dirname "$(readlink -f "$0")")
+  program=$here/a5tream
+  [ -x "$program" ] || program=$(command -v a5tream)
+  [ -n "$program" ] || die "no a5tream: make install"
+
+  name=${1:-}
+  good_name "$name" || die "usage: a5tream NAME [--show] [options]; a5tream-setup.sh NAME makes the settings"
+  shift
+
+  for arg in "$@"; do
+    if [ "$arg" = --show ]; then
+      show=1
+    else
+      extra+=("$arg")
+    fi
+  done
+
+  file=$(conf_file "$name")
+  read_conf "$file" || exit 2
+  mode=$(mode_of)
+  [ -n "$mode" ] || die "$file names no card: rec= or play="
+
+  build "$program" "$name"
+  TREAM+=("${extra[@]}")
+
+  if [ $show = 1 ]; then
+    if [ "$mode" != hear ]; then
+      printf '%q ' "${REC[@]}"
+      printf '| '
+    fi
+
+    printf '%q ' "${TREAM[@]}"
+
+    if [ "$mode" != send ]; then
+      printf '| '
+      printf '%q ' "${PLAY[@]}"
+    fi
+
+    echo
+    exit 0
+  fi
+
+  if [ "$(get before)" = ur22c-loopback-off ]; then
+    PATH=$PATH:$here ur22c loopback off > /dev/null 2>&1 || say "could not switch the UR22C's loopback off"
+  fi
+
+  if [ "$mode" != hear ]; then
+    try_card rec "$(get rec)" || exit 1
+  fi
+
+  if [ "$mode" != send ]; then
+    try_card play "$(get play)" || exit 1
+  fi
+
+  if [ "$mode" = both ]; then
+    show_space "$(store_of)"
+  fi
+
+  say "$name: $mode. ctrl-c stops"
+  run_pipe "$mode"
+}
+
+# run, unless another script only wants the functions
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  main "$@"
+fi
