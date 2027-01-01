@@ -76,7 +76,7 @@ typedef struct
   int64_t paced, purse; /* bytes that may go now, times 1000 */
   uint32_t pn, their_ts;
   int next;
-  int64_t live_bytes, fill_bytes, again, all_since;
+  int64_t live_bytes, fill_bytes, again, all_since, progress;
   } Both;
 
 /* ------------------------------------------------------------------ the input */
@@ -420,7 +420,9 @@ static void care( Both *b, int64_t now )
     {
     if( now - b->reported >= REPORT_MS )
       report( b, now );
-    a5fill_past( b->fill, b->begun ? (int64_t)a5ear_next( b->ear ) * A5EAR_TICK : -1 );
+    // to finish, nothing is waited for as live sound: all that the other has is due
+    int64_t past = b->begun ? (int64_t)a5ear_next( b->ear ) * A5EAR_TICK : -1;
+    a5fill_past( b->fill, b->o->finish ? INT32_MAX : past );
     uint32_t blocks;
     if( b->begun && a5fill_other_ended( b->fill, &blocks ) )
       a5ear_end( b->ear, blocks );
@@ -535,6 +537,88 @@ static void command( void *user, int client, const char *line )
   ctl_ok( b->net.ctl, client );
   }
 
+/* ------------------------------------------------------------------ what is left over */
+
+#define PER_S ( 48000.0 / A5K_BLOCK ) /* blocks in a second */
+
+// while finishing: how far it is
+static void progress( Both *b, int64_t now )
+  {
+  if( b->o->verbose || now - b->progress < 5000 )
+    return;
+  b->progress = now;
+  if( ! b->with )
+    {
+    say( "waiting for the other side" );
+    return;
+    }
+  A5FillCount c = a5fill_count( b->fill );
+  say( "filling in: %.1f s of the other side's sound still to come here",
+       (double)( c.part + c.none ) / PER_S );
+  }
+
+// at the end: what of either side's sound did not get to the other's store, and what to do about it. memory only, so
+// that a stop is not held up
+static void left_over( Both *b )
+  {
+  const char *name = getenv( "A5TREAM_NAME" );
+  uint32_t mine = a5say_blocks( b->say );
+  int more = 0;
+
+  if( ! b->met )
+    {
+    if( mine )
+      say( "NOT COMPLETE: the other side was never here, so it has nothing of this run" );
+    else
+      say( "nothing was filled in: the other side was never here" );
+    more = 1;
+    }
+  else
+    {
+    A5FillCount c = a5fill_count( b->fill );
+    int64_t part, none;
+    a5fill_due( b->fill, &part, &none );
+
+    if( ! c.full )
+      {
+      if( c.part || c.none )
+        say( "NOT COMPLETE: of the other side's sound, %.1f s are here at fewer bits and %.1f s are missing",
+             (double)c.part / PER_S, (double)c.none / PER_S );
+      else
+        say( "NOT COMPLETE: it is not known whether all of the other side's sound is here" );
+      more = 1;
+      }
+    else
+      {
+      // all has been asked for, so what is due and still lacking is not in the other's store either
+      if( part || none )
+        say( "%.1f s of the other side's sound cannot be had any more: it does not have them either",
+             (double)( part + none ) / PER_S );
+      if( c.part + c.none > part + none )
+        {
+        say( "NOT COMPLETE: the last %.1f s of the other side's sound are not all here yet",
+             (double)( c.part + c.none - part - none ) / PER_S );
+        more = 1;
+        }
+      }
+
+    if( ! a5fill_other_has( b->fill ) )
+      {
+      say( "NOT COMPLETE: the other side has not said that it has all of this side's sound" );
+      more = 1;
+      }
+    if( ! more )
+      say( "both stores have everything that can be had" );
+    }
+
+  if( ! more )
+    return;
+  if( name )
+    say( "to finish, with the other side running: a5tream %s --finish", name );
+  else
+    say( "to finish, with the other side running: the same again with --finish < /dev/null > /dev/null" );
+  }
+
 /* ------------------------------------------------------------------ the threads */
 
 // the network's thread
@@ -566,10 +650,13 @@ static void *network( void *user )
       told = now;
       }
 
-    // both inputs have ended, and both stores have all
+    if( b->o->finish )
+      progress( b, now );
+
+    // both inputs have ended, or we only finish; and both stores have all
     uint32_t blocks;
-    int all = b->with && b->ended && a5fill_other_full( b->fill ) && a5fill_other_ended( b->fill, &blocks ) &&
-              a5fill_count( b->fill ).full;
+    int all = b->with && b->ended && a5fill_other_full( b->fill ) &&
+              ( b->o->finish || a5fill_other_ended( b->fill, &blocks ) ) && a5fill_count( b->fill ).full;
     if( ! all )
       b->all_since = 0;
     else if( ! b->all_since )
@@ -577,7 +664,7 @@ static void *network( void *user )
       b->all_since = now;
       say( "both sides have everything" );
       }
-    else if( b->o->until_full && now - b->all_since > LINGER_MS )
+    else if( ( b->o->until_full || b->o->finish ) && now - b->all_since > LINGER_MS )
       stopped = 1;
     pthread_mutex_unlock( &b->lock );
     }
@@ -657,6 +744,7 @@ int run_both( Options *o )
   pthread_mutex_unlock( &b->in );
   pthread_join( net, NULL );
   tell( b, line_say, 0 );
+  left_over( b );
   a5fill_close( b->fill );
   if( map )
     fclose( map );

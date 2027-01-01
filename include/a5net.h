@@ -37,6 +37,7 @@ typedef struct
   {
   int port, ctl, max, start, depth, buffer, most, card, verbose, far, from;
   int idle, until_full; /* for both: bits of a quiet input, and stop when all is filled in */
+  int finish; /* for both: send nothing, and stop when both stores have everything, whatever the other's input does */
   char role; /* 's' sends, 'h' hears, 'b' both */
   int64_t seconds;
   char room[100], secret[200], meet[400], stun[200], peer[200], name[32], map[400], store[400];

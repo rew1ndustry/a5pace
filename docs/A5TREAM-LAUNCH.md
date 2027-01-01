@@ -58,6 +58,31 @@ a5tream ur22c --stop
 
 It stops what was started under that name, waits until it has ended, and says so. It does not see a `send`, `hear` or `both` started without a name. An echo kept up by `a5tream-echo.sh` starts again after it: stop that script instead.
 
+## When the stores are not complete
+
+Sound goes at fewer bits when the line is slow, and in the first seconds of every link. The missing bits follow while the link runs. Stopped before they have, `a5tream` says so:
+
+```
+a5tream: NOT COMPLETE: of the other side's sound, 7.0 s are here at fewer bits and 0.0 s are missing
+a5tream: NOT COMPLETE: the other side has not said that it has all of this side's sound
+a5tream: to finish, with the other side running: a5tream ur22c --finish
+```
+
+To fill in what is left:
+
+```
+a5tream ur22c --finish
+```
+
+It opens no sound card, sends no sound and plays none. It stops by itself when both stores have everything, and says so. The other side must be running with the same store, either with `--finish` too or as an ordinary link. While the other side plays over a slow line, it may only finish once they pause.
+
+- The warning is on the terminal where the link ran, also when `--stop` ended it.
+- After `kill -9` or a power cut there is no warning. `--finish` finds the gaps all the same.
+- The report knows this side's sound only as far as the other has played it. The last second or two are the other side's to report.
+- If the other side has since started with a new store, its older sound cannot be had any more, and `--finish` says how much.
+- An echo kept by `a5tream-echo.sh` throws its store away after five minutes alone, or when its `a5tream` restarts. Finish before that.
+- Both sides need this version. An older one never says that it has all of yours, so you are always warned.
+
 ## The settings file
 
 It is `~/.local/etc/a5tream/NAME.conf`: one `name=value` to a line, and lines that begin with `#` are comments. It is read, never run. A name that is not in the table stops the run. A line with no value is the same as no line.

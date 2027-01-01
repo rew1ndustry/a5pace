@@ -97,6 +97,8 @@ The other machine runs the same line, with the same room and password. The folde
 - A room has two machines, no more.
 - Without `--card` the machine's clock sets the pace, and the input can be a file: `a5tream both --store DIR --until-full < mine.pcm > theirs.pcm`.
 - `--until-full` stops by itself when both inputs have ended and both stores have everything. After the input ends, this can take a while on a slow line, and what comes out meanwhile is silence.
+- A link stopped before both stores have everything says `NOT COMPLETE`, and what is lacking.
+- `--finish` fills that in later: the same command with `--finish`, without `--card`, with `< /dev/null > /dev/null`. It stops by itself, even while the other side is still sending.
 - Without `--until-full` it runs until it is stopped, with Ctrl-C or `QUIT` on the control port.
 - When your own input has been quiet for 3 s, live sound drops to the fewest bits, and most of the line goes to filling in. `--idle BITS` sets what counts as quiet (default 20, about -72 dB), and `--idle 0` never does this.
 - The other options of sending and hearing work here too: `--max`, `--depth`, `--buffer`, `--most`, `--ctl`, `-v`.

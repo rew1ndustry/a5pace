@@ -113,7 +113,7 @@ Playing very quietly, under about -72 dB, is sent with little detail, though it 
 
 With two cards chosen, a link keeps your sound and the other side's in `~/a5tream/mylink`, at full quality, and fills in afterwards what the line could not carry live.
 
-- After you have finished, leave both sides running until `-v` shows `full=1` and `other_full=1`. Then both have everything.
+- If you stop before both sides have everything, the link says `NOT COMPLETE`. Later, with the other side running, `a5tream mylink --finish` fills in the rest, without sound (`A5TREAM-LAUNCH.md`).
 - It takes 2.8 GB an hour, and nothing is ever removed for you.
 - After a crash or a power cut, start the same link again. It goes on filling in, and about the last second can be lost.
 
@@ -150,7 +150,7 @@ It must be wav or flac at 48 kHz, mono or stereo.
 ### From an a5tream recording
 
 - Use the store, not what was heard live: the store is completed and checked, and the live sound may have gaps and fewer bits.
-- Wait for `full=1`.
+- Wait for `full=1`, or run `a5tream NAME --finish` until it says that both stores have everything.
 - Each run in the store is a `.s32` file: raw 32 bit stereo at 48 kHz. With `sox` installed, this makes a wav of one:
 
 ```

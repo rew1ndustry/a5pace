@@ -810,7 +810,7 @@ static size_t tell_runs( A5Fill *f, unsigned char *b )
   {
   b[0] = RUNS;
   memcpy( b + 1, f->me, 16 );
-  b[17] = (unsigned char)( ( f->ended ? 1 : 0 ) | ( f->full && f->other_flags & 1 ? 2 : 0 ) );
+  b[17] = (unsigned char)( ( f->ended ? 1 : 0 ) | ( f->full && f->other_flags & 1 ? 2 : 0 ) | ( f->full ? 4 : 0 ) );
   asp_st32( b + 18, f->blocks );
   b[22] = (unsigned char)f->olds;
   b[23] = (unsigned char)( f->olds >> 8 );
@@ -891,6 +891,42 @@ int a5fill_other_full( A5Fill *f )
   }
 
 // how it stands
+int a5fill_other_has( A5Fill *f )
+  {
+  pthread_mutex_lock( &f->m );
+  int has = f->who_known && f->other_flags & 4;
+  pthread_mutex_unlock( &f->m );
+  return has;
+  }
+
+// what is due and not here whole
+void a5fill_due( A5Fill *f, int64_t *part, int64_t *none )
+  {
+  *part = *none = 0;
+  pthread_mutex_lock( &f->m );
+  for( int i = 0; i < f->theirs && f->who_known; i++ )
+    {
+    Theirs *t = f->their + i;
+    if( ! t->r || memcmp( t->who, f->who, 16 ) )
+      continue;
+
+    // the same end as when asking: a live run is due as far as it has been played
+    uint32_t end = t->blocks, at = 0;
+    if( ! memcmp( t->run, f->live, 8 ) && ! ( f->other_flags & 1 ) )
+      end = f->past < 0 ? 0 : f->past < end ? (uint32_t)f->past : end;
+
+    A5KeepSpan s[SPANS];
+    int got;
+    while( at < end && ( got = a5keep_lacks( t->r, at, end, s, SPANS ) ) )
+      for( int k = 0; k < got; k++ )
+        {
+        *( s[k].level == A5K_NONE ? none : part ) += s[k].n;
+        at = s[k].first + s[k].n;
+        }
+    }
+  pthread_mutex_unlock( &f->m );
+  }
+
 A5FillCount a5fill_count( A5Fill *f )
   {
   A5FillCount c;

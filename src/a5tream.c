@@ -1017,6 +1017,9 @@ static const char USAGE[] =
     "the\n"
     "                      line (default 20, about -72 dB. 0: never)\n"
     "  --until-full        stop when both inputs have ended and both stores have everything\n"
+    "  --finish            to fill in what a stopped link left out: stop when both stores have everything, even "
+    "while\n"
+    "                      the other side still plays. give it no sound: < /dev/null > /dev/null\n"
     "\n"
     "  --map FILE          write what each tick was: its place, play gap hold wait or bad, and the sender's tick\n"
     "                      both: and how many of its 60 blocks were missing\n";
@@ -1164,6 +1167,11 @@ int main( int argc, char **argv )
     if( ! strcmp( a, "--until-full" ) )
       {
       o.until_full = 1;
+      continue;
+      }
+    if( ! strcmp( a, "--finish" ) )
+      {
+      o.finish = 1;
       continue;
       }
     if( ! strcmp( a, "--far" ) )

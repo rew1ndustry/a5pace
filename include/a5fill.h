@@ -9,7 +9,8 @@
    two threads of its own read the store. the calls below never wait for the disk, except open and close. they are all
    for one thread, the network's. numbers in a body are little endian:
 
-     RUNS   who (16), flags: 1 my input has ended, 2 I have all of yours; blocks of this run so far (4); all my older
+     RUNS   who (16), flags: 1 my input has ended, 2 I have all of yours and it has ended,
+            4 I have all of yours that is due; blocks of this run so far (4); all my older
             runs (2); n (1), and for each: run (8), blocks (4). the older runs are told a few at a time
      WANT   batch (4), run (8), n (1), and for each: first (4), blocks (2), the level held (1)
      DONE   batch (4), n (1), and for each: first (4), blocks (2): these I do not have myself
@@ -71,4 +72,11 @@ int a5fill_other_full( A5Fill *f );
 
 /* how it stands */
 A5FillCount a5fill_count( A5Fill *f );
+
+/* for the end: the other side said it has all of ours that was due, whether or not our input has ended */
+int a5fill_other_has( A5Fill *f );
+
+/* for the end: blocks of the other side's sound not here whole, not counting live sound not yet due. part: at fewer
+   bits; none: missing */
+void a5fill_due( A5Fill *f, int64_t *part, int64_t *none );
 #endif

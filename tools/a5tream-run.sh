@@ -1,9 +1,10 @@
 #!/bin/bash
-# a5tream-run.sh NAME [--show | --stop] [a5tream options]
+# a5tream-run.sh NAME [--show | --stop | --finish] [a5tream options]
 #
 # runs a5tream with the settings saved as ~/.local/etc/a5tream/NAME.conf. it is what "a5tream NAME" starts
 # (docs/A5TREAM-LAUNCH.md). options that follow the name go to a5tream and win over the file. --show only prints
-# the command line. --stop stops what is running under this name, as ctrl-c would.
+# the command line. --stop stops what is running under this name, as ctrl-c would. --finish fills in what an earlier
+# run left out of the two stores: no card is touched.
 #
 # the file is read, never run: it may have come from somebody else.
 
@@ -318,6 +319,9 @@ run_pipe() {
     hear)
       middle | playback &
       ;;
+    finish)
+      middle < /dev/null > /dev/null &
+      ;;
   esac
 
   GROUP=$(jobs -p)
@@ -408,6 +412,8 @@ main() {
   local file
   local mode
   local show=0
+  local finish=0
+  local kept=()
   local arg
   local extra=()
 
@@ -429,6 +435,8 @@ main() {
   for arg in "$@"; do
     if [ "$arg" = --show ]; then
       show=1
+    elif [ "$arg" = --finish ]; then
+      finish=1
     else
       extra+=("$arg")
     fi
@@ -441,8 +449,27 @@ main() {
 
   build "$program" "$name"
   TREAM+=("${extra[@]}")
+  export A5TREAM_NAME=$name
+
+  # finishing takes no card and no sound: only the two stores and the line
+  if [ $finish = 1 ]; then
+    [ "$mode" = both ] || die "$name only ${mode}s: there is no store to finish"
+
+    for arg in "${TREAM[@]}"; do
+      [ "$arg" = --card ] || kept+=("$arg")
+    done
+
+    TREAM=("${kept[@]}" --finish)
+    mode=finish
+  fi
 
   if [ $show = 1 ]; then
+    if [ "$mode" = finish ]; then
+      printf '%q ' "${TREAM[@]}"
+      echo '< /dev/null > /dev/null'
+      exit 0
+    fi
+
     if [ "$mode" != hear ]; then
       printf '%q ' "${REC[@]}"
       printf '| '
@@ -462,19 +489,19 @@ main() {
   # without a trap, bash forgets a signal that comes while it waits for a command which then ends well
   trap 'exit 130' INT TERM HUP
 
-  if [ "$(get before)" = ur22c-loopback-off ]; then
+  if [ "$mode" != finish ] && [ "$(get before)" = ur22c-loopback-off ]; then
     PATH=$PATH:$here ur22c loopback off > /dev/null 2>&1 || say "could not switch the UR22C's loopback off"
   fi
 
-  if [ "$mode" != hear ]; then
+  if [ "$mode" != hear ] && [ "$mode" != finish ]; then
     try_card rec "$(get rec)" || exit 1
   fi
 
-  if [ "$mode" != send ]; then
+  if [ "$mode" != send ] && [ "$mode" != finish ]; then
     try_card play "$(get play)" || exit 1
   fi
 
-  if [ "$mode" = both ]; then
+  if [ "$mode" = both ] || [ "$mode" = finish ]; then
     show_space "$(store_of)"
   fi
 

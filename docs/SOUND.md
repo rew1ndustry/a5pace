@@ -99,7 +99,7 @@ When your input stays under about -72 dB for 3 s, `both` sends it live with the 
 
 ### Live sound and the store
 
-With `both`, what you hear is what came in time. What is kept is completed afterwards, until both sides hold all 32 bits of both sides' sound, each block checked by its sum. **Judge a performance by the store, not by what you heard live.**
+With `both`, what you hear is what came in time. What is kept is completed afterwards, until both sides hold all 32 bits of both sides' sound, each block checked by its sum. **Judge a performance by the store, not by what you heard live.** A link stopped too soon says `NOT COMPLETE`, and `--finish` fills in the rest (`A5TREAM-LAUNCH.md`).
 
 The exceptions are in "Limits" in `A5TREAM-DUPLEX.md`. The main one: after a crash or a power cut, about the last second can be missing.
 

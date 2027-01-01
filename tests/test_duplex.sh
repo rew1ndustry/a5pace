@@ -5,6 +5,7 @@
 #   slow   a line too slow for all the bits, both ways: fewer bits live, the rest filled in afterwards
 #   cuts   a line that loses packets and is cut twice
 #   kill   one side is killed with -9 and started again with other sound, on the same store
+#   finish stopped before all is filled in, then completed with --finish
 #   idle   quiet input: whole blocks arrive while the input is still open
 #   meet   through the meeting page (needs php)
 cd "$(dirname "$0")/.." || exit 1
@@ -171,6 +172,67 @@ cuts() {
   same c1 c2 c1=a12.pcm c2=b12.pcm
 }
 
+# on a good line, stopped once all is filled in: no warning. the side that is stopped first is the one asked
+whole() {
+  head -c $(( 384000 * 60 )) /dev/zero > "$W/zero2.pcm"
+  side w1 zero2.pcm --room whole --port $(( BASE + 23 )) --peer "127.0.0.1:$(( BASE + 24 ))" &
+  x=$!
+  side w2 zero2.pcm --room whole --port $(( BASE + 24 )) --peer "127.0.0.1:$(( BASE + 23 ))" &
+  y=$!
+  sleep 12
+  kill -TERM $x
+  wait $x
+  kill -TERM $y
+  wait $y
+  grep -q 'both stores have everything' "$W/w1.log" || fail "w1 warned on a good line: $(tail -6 "$W/w1.log")"
+  grep -q 'NOT COMPLETE' "$W/w1.log" && fail "w1 warned on a good line: $(tail -6 "$W/w1.log")"
+}
+
+# stopped on a slow line before filling in was done: each says so, and --finish completes the stores
+finish() {
+  bin/a5line $(( BASE + 22 )) 127.0.0.1:$(( BASE + 20 )) rate=900 rate_up=900 delay=25 < /dev/null 2> /dev/null &
+  l=$!
+  : > "$W/empty"
+  head -c $(( 384000 * 60 )) /dev/zero > "$W/zero.pcm"
+
+  side f1 a12.pcm --room fin --port $(( BASE + 20 )) &
+  x=$!
+  side f2 b12.pcm --room fin --port $(( BASE + 21 )) --peer "127.0.0.1:$(( BASE + 22 ))" &
+  y=$!
+  sleep 8
+  kill -TERM $x
+  kill -TERM $y
+  wait $x
+  wait $y
+  kill $l
+  for n in f1 f2; do
+    grep -q 'NOT COMPLETE' "$W/$n.log" || fail "$n stopped early and did not say so: $(tail -5 "$W/$n.log")"
+    grep -q 'to finish, with the other side running' "$W/$n.log" || fail "$n did not say how to finish"
+    : > "$W/$n.log"
+  done
+
+  # one side finishes while the other goes on sending
+  side f1 empty --room fin --port $(( BASE + 20 )) --finish &
+  x=$!
+  ( while head -c 76800 /dev/zero; do sleep 0.2; done ) 2> /dev/null |
+    timeout 90 bin/a5tream both --config /dev/null --key-file "$W/key" --store "$W/f2" --room fin \
+      --port $(( BASE + 21 )) --peer "127.0.0.1:$(( BASE + 20 ))" > /dev/null 2> "$W/f2.log" &
+  y=$!
+  ended f1 $x
+  grep -q 'both stores have everything' "$W/f1.log" || fail "f1 finished without saying so: $(tail -5 "$W/f1.log")"
+  kill -TERM $y
+  wait $y
+
+  # and both together
+  side f1 empty --room fin --port $(( BASE + 20 )) --finish &
+  x=$!
+  side f2 empty --room fin --port $(( BASE + 21 )) --peer "127.0.0.1:$(( BASE + 20 ))" --finish &
+  y=$!
+  ended f1 $x
+  ended f2 $y
+  same f1 f2 f1=a12.pcm f2=b12.pcm f2=zero.pcm
+}
+
 killed() {
   side k1 a12.pcm --room kill --port $(( BASE + 8 )) --peer "127.0.0.1:$(( BASE + 9 ))" --until-full &
   x=$!
@@ -231,7 +293,7 @@ meet() {
   same m1 m2 m1=a6.pcm m2=b6.pcm
 }
 
-parts="good slow cuts killed idle"
+parts="good slow cuts killed whole finish idle"
 with="and through the meeting page"
 if command -v php > /dev/null; then
   parts="$parts meet"
@@ -249,4 +311,4 @@ for part in $parts; do
   [ -n "$DUPLEX_VERBOSE" ] && sed "s/^/$part: /" "$W/$part.err"
 done
 [ -e "$W/failed" ] && exit 1
-echo "a5tream both: both stores get both masters, on a good, a slow, a cut line, after a kill, when idle, $with"
+echo "a5tream both: both stores get both masters, on a good, a slow, a cut line, after a kill, stopped and finished, when idle, $with"

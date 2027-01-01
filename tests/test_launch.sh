@@ -178,6 +178,24 @@ fi
 [[ $out == *"nothing is running"* ]] || fail "--stop of nothing: $out"
 [ -z "$(ls "$HOME/.local/state/a5tream")" ] || fail "notes of running ones were left"
 
+# --finish takes no card, and two of them complete the stores and end by themselves
+shown=$(bin/a5tream left --finish --show)
+[[ $shown == *"--finish"*"< /dev/null > /dev/null"* ]] || fail "--finish --show: $shown"
+[[ $shown == *arecord* || $shown == *--card* ]] && fail "--finish wants a card: $shown"
+refused_finish=$(timeout 10 bin/a5tream out --finish 2>&1) && fail "a link that only sends was finished"
+[[ $refused_finish == *"no store to finish"* ]] || fail "--finish of a sender: $refused_finish"
+
+conf goneboth "rec=hw:CARD=Gone" "play=hw:CARD=Gone" "store=$W/sr" "port=$(( BASE + 1 ))" "peer=127.0.0.1:$BASE"
+set -m
+timeout 40 bin/a5tream left --finish > "$W/fin1.log" 2>&1 &
+L=$!
+timeout 40 bin/a5tream goneboth --finish > "$W/fin2.log" 2>&1 &
+R=$!
+set +m
+wait $L || fail "--finish did not end well: $(tail -5 "$W/fin1.log")"
+wait $R || fail "--finish with no card there did not end well: $(tail -5 "$W/fin2.log")"
+grep -q 'both stores have everything' "$W/fin1.log" || fail "--finish did not say it was done: $(tail -5 "$W/fin1.log")"
+
 # setup: the answers of one run, and return to keep them in the next
 export A5TREAM_ASK=pipe
 printf '%s\n' 1 1 none left none 18 h:5 7 800 none "$W/st" |
