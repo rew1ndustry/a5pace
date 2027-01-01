@@ -1,8 +1,25 @@
-# aspace (version 5)
+# a5pace and a5tream
 
-A looper with **measured zero latency**, built so that several people can play into the same loop over a network. It measures the round trip of your sound card (a coded tone out, read back), lines every take up to the sample, keeps every take as an immutable file (FLAC by default) and every action as an event in a log, so any earlier state of a session can be rebuilt or returned to.
+Two programs for playing music, in one repository because they share a core:
 
-Status: working, running on Linux/ALSA (a Steinberg UR22C), with a simulated card for testing, and on a cubieboard. The core is plain C99 plus one servant thread, meant to build on Linux, macOS, Windows and AIX; only Linux has been built so far (x86-64 and armv7).
+- **a5pace** is a looper. It measures the delay of your sound card and takes it out, so a take lands in the loop to about a sample of where you played it. Every take is kept, lossless and unchanged, and every action is logged, so you can go back to any earlier state.
+- **a5tream** is live sound over the network, from one machine to others, or both ways at once. Every sample keeps its place. When the line is slow, low bits are left out first, and with `both` they follow later, until each side has a complete recording of both.
+
+They run on Linux. a5pace has been used with a Steinberg UR22C, and has a simulated card for trying it without one.
+
+| you are | read |
+|---|---|
+| a musician or a producer | [docs/GUIDE.md](docs/GUIDE.md) |
+| a programmer | [docs/PROGRAMMERS.md](docs/PROGRAMMERS.md) |
+| here only for live sound | [docs/A5TREAM-START.md](docs/A5TREAM-START.md): it builds alone, with few packages |
+
+## Latency and quality, in short
+
+- **In the loop** the round trip of the card is long (0.63 s on the UR22C) and does not matter to the timing, because it is measured and taken out. You hear yourself through the card's own monitoring.
+- **Over the network** the sound is one to two seconds behind, on purpose. a5tream is for listening and for playing in turn, not for playing in time together.
+- **Nothing is hidden.** Lost samples, gaps and missing bits are counted and shown.
+
+The figures, and how they were measured, are in [docs/SOUND.md](docs/SOUND.md).
 
 ## Parts
 
@@ -19,7 +36,7 @@ Status: working, running on Linux/ALSA (a Steinberg UR22C), with a simulated car
 - `tickbench` (in `tools/`, `make bin/tickbench`) times the parts of a tick on this machine
 - `a5cal` (in `tools/`) prepares a gate profile for a named setup, outside any session (docs/CALIBRATION.md)
 - `a5sdl` (`make bin/a5sdl`, needs SDL2) the portable audio edge for any card SDL opens; see docs/GUI.md
-- `a5tream` live sound from one machine to others over the network, with an exact count of samples and a throttle; see docs/A5TREAM.md. It builds by itself, with few packages: docs/A5TREAM-START.md
+- `a5tream` live sound over the network, one way or both ways with a store: docs/A5TREAM.md. `a5tream-setup.sh NAME` saves a link, and `a5tream NAME` runs it: docs/A5TREAM-LAUNCH.md
 - `a5card` (in `tools/`) aspace on an ALSA card: the loopback for the sync, dropout reporting
 - `a5doctor` (in `tools/`) gathers what is needed to find out what is wrong on a machine, into one file to send
 - a session is a directory: `session.db` (SQLite: the log and the facts), `takes.<artist>/` (the takes: a header, then the codec's bytes, FLAC by default; docs/STORE-DESIGN.md), `cache/` (the loop)
@@ -47,6 +64,8 @@ bin/a5hell /tmp/demo                    # the map, meters and keys: docs/A5HELL-
 
 ## Read next
 
-`docs/SHELL.md` (running it), `docs/A5HELL-GUIDE.md` (the shell, for people), `docs/EDGE.md` (the audio edge and the sync), `docs/DATA.md` and `docs/STORE-DESIGN.md` (the store: how a take is kept, the codec seam, the keeper thread, measurements), `docs/RECOVER.md` (when a run dies, `a5recover`), `docs/REBUILD.md` (`a5rebuild`), `docs/CUBIE.md` (running on a cubieboard), `docs/CREATE.md`, `docs/EXPORT.md`, `docs/CALIBRATION.md`, `docs/PROFILES.md`, `docs/PORTABILITY.md`, `docs/NAMING.md` (why the tools are called what they are), `docs/LESSONS.md`, `docs/TODO.md`.
+- Using it: [GUIDE](docs/GUIDE.md), [A5HELL-GUIDE](docs/A5HELL-GUIDE.md), [A5WEB](docs/A5WEB.md), [A5TREAM](docs/A5TREAM.md), [A5TREAM-LAUNCH](docs/A5TREAM-LAUNCH.md), [CREATE](docs/CREATE.md), [EXPORT](docs/EXPORT.md), [CALIBRATION](docs/CALIBRATION.md).
+- When something went wrong: [RECOVER](docs/RECOVER.md), [REBUILD](docs/REBUILD.md).
+- Working on it: [PROGRAMMERS](docs/PROGRAMMERS.md), [INDEX](docs/INDEX.md) (every file), [DESIGN-NOTES](docs/DESIGN-NOTES.md), [TODO](docs/TODO.md).
 
 MIT licence. The idea and the method are by James Knight; the implementation was written with Claude (Anthropic).
