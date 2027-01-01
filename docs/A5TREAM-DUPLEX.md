@@ -21,6 +21,7 @@ With one other side. The settings file, `--peer`, `--meet` and the rest are as f
 - Two machines to a room.
 - One run is 31 hours at most. After that the sound is still sent, but not stored.
 - After a kill, the other side may hold up to a second that the killed side has lost. It keeps that, at the bits it came with.
+- After a power cut, a few blocks of the last second of one's own sound can be missing in the middle. If the other side has them it keeps them, but they are not sent back, so the two stores differ there.
 - The store takes 1.4 GB an hour for each direction.
 
 ## What it must do
