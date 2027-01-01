@@ -141,6 +141,29 @@ grep -q 'recording stopped' "$W/left.log" && fail "a stop by hand was told as a 
 sleep 0.5
 pgrep -f "$W" > /dev/null && fail "processes were left: $(pgrep -af "$W")"
 
+# --stop ends what runs under a name, and only that
+set -m
+bin/a5tream left > "$W/stop.log" 2>&1 &
+L=$!
+bin/a5tream right > /dev/null 2>&1 &
+R=$!
+set +m
+sleep 2
+out=$(timeout 30 bin/a5tream left --stop 2>&1) || fail "--stop failed: $out"
+[[ $out == *"left stopped"* ]] || fail "--stop said: $out"
+kill -0 $L 2> /dev/null && fail "--stop left it running"
+wait $L || fail "the stopped one ended with an error: $(tail -5 "$W/stop.log")"
+kill -0 $R 2> /dev/null || fail "--stop took the other one too"
+bin/a5tream right --stop > /dev/null 2>&1
+wait $R
+
+if out=$(bin/a5tream left --stop 2>&1); then
+  fail "--stop of nothing went well: $out"
+fi
+
+[[ $out == *"nothing is running"* ]] || fail "--stop of nothing: $out"
+[ -z "$(ls "$HOME/.local/state/a5tream")" ] || fail "notes of running ones were left"
+
 # setup: the answers of one run, and return to keep them in the next
 export A5TREAM_ASK=pipe
 printf '%s\n' 1 1 none left none 18 h:5 7 800 none "$W/st" |

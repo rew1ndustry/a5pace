@@ -7,7 +7,7 @@ a5tream-setup.sh ur22c
 a5tream ur22c
 ```
 
-Ctrl-C stops it and closes the store. Linux only, as it uses `arecord` and `aplay`.
+Ctrl-C stops it and closes the store, and so does `a5tream ur22c --stop` from another terminal. Linux only, as it uses `arecord` and `aplay`.
 
 ## Before the first time
 
@@ -33,6 +33,18 @@ a5tream ur22c --show
 Options after the name go to `a5tream` and win over the saved ones. `--show` prints the command line and runs nothing.
 
 If a card is missing, or another program has it, that is said and nothing starts. The card is not taken from anybody.
+
+## Stopping
+
+Ctrl-C in the terminal where it runs is safe: it stops the whole pipe and closes the store.
+
+From anywhere else on the same machine, for the same user:
+
+```
+a5tream ur22c --stop
+```
+
+It stops what was started under that name, waits until it has ended, and says so. It does not see a `send`, `hear` or `both` started without a name. An echo kept up by `a5tream-echo.sh` starts again after it: stop that script instead.
 
 ## The settings file
 
@@ -96,7 +108,6 @@ arecord -D plughw:CARD=Device -q -t raw -f S32_LE -r 48000 -c 2 --buffer-time=50
 - `tests/test_launch.sh`, with a make-believe `arecord` and `aplay`.
 - Two named links to each other on one machine, through Linux's virtual loopback card (`snd-aloop`), stopped with Ctrl-C.
 - Setup and the busy-card message on the same virtual card, and opening a mainboard codec for playing.
-
 - Setup with a USB headset with a mono microphone, and then `a5tream headset` on that machine with a second machine at the other end: 20 s of test sound went there, through the headset and back, with no gap.
 
 Not tried: a UR22C, and a card started by name at both ends at once.

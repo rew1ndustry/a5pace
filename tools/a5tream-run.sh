@@ -1,9 +1,9 @@
 #!/bin/bash
-# a5tream-run.sh NAME [--show] [a5tream options]
+# a5tream-run.sh NAME [--show | --stop] [a5tream options]
 #
 # runs a5tream with the settings saved as ~/.local/etc/a5tream/NAME.conf. it is what "a5tream NAME" starts
 # (docs/A5TREAM-LAUNCH.md). options that follow the name go to a5tream and win over the file. --show only prints
-# the command line.
+# the command line. --stop stops what is running under this name, as ctrl-c would.
 #
 # the file is read, never run: it may have come from somebody else.
 
@@ -294,7 +294,7 @@ stop() {
 # run the pipe, wait for all of it, and give a5tream's exit status
 run_pipe() {
   TMP=$(mktemp -d) || die "no temporary folder"
-  trap 'rm -rf "$TMP"' EXIT
+  trap 'rm -rf "$TMP" "${MARK:-}"' EXIT
 
   # from here on a stop is never lost: one that comes before the pipe is known is carried out below
   GROUP=""
@@ -330,6 +330,61 @@ run_pipe() {
   return "$(cat "$TMP/status" 2> /dev/null || echo 1)"
 }
 
+# where the running ones are noted, one file for each, named NAME.PID
+running_dir() {
+  echo "$HOME/.local/state/a5tream"
+}
+
+# is process PID still this script running NAME
+is_running() {
+  local words
+
+  words=$(tr '\0' ' ' 2> /dev/null < "/proc/$1/cmdline")
+  [[ $words == *"a5tream-run.sh $2 "* ]]
+}
+
+# stop what runs under NAME, and wait until it has closed its store
+stop_named() {
+  local name=$1
+  local mark
+  local pid
+  local found=()
+  local i
+
+  for mark in "$(running_dir)/$name".*; do
+    pid=${mark##*.}
+    [[ $pid =~ ^[0-9]+$ ]] || continue
+
+    if is_running "$pid" "$name"; then
+      found+=("$pid")
+      kill -TERM "$pid"
+    else
+      rm -f "$mark"
+    fi
+  done
+
+  if [ ${#found[@]} = 0 ]; then
+    say "nothing is running as $name"
+    return 1
+  fi
+
+  for pid in "${found[@]}"; do
+    for (( i = 0; i < 150; i++ )); do
+      is_running "$pid" "$name" || break
+      sleep 0.1
+    done
+
+    if is_running "$pid" "$name"; then
+      say "$name (process $pid) has not stopped yet"
+      return 1
+    fi
+
+    say "$name stopped (process $pid)"
+  done
+
+  return 0
+}
+
 # check, build and run
 main() {
   local here
@@ -349,6 +404,12 @@ main() {
   name=${1:-}
   good_name "$name" || die "usage: a5tream NAME [--show] [options]; a5tream-setup.sh NAME makes the settings"
   shift
+
+  # before the settings are read, so that a file gone wrong does not stand in the way of stopping
+  if [ "${1:-}" = --stop ]; then
+    stop_named "$name"
+    exit
+  fi
 
   for arg in "$@"; do
     if [ "$arg" = --show ]; then
@@ -383,6 +444,9 @@ main() {
     exit 0
   fi
 
+  # without a trap, bash forgets a signal that comes while it waits for a command which then ends well
+  trap 'exit 130' INT TERM HUP
+
   if [ "$(get before)" = ur22c-loopback-off ]; then
     PATH=$PATH:$here ur22c loopback off > /dev/null 2>&1 || say "could not switch the UR22C's loopback off"
   fi
@@ -399,7 +463,10 @@ main() {
     show_space "$(store_of)"
   fi
 
-  say "$name: $mode. ctrl-c stops"
+  say "$name: $mode. ctrl-c, or a5tream $name --stop, stops"
+  MARK=$(running_dir)/$name.$$
+  mkdir -p "$(running_dir)"
+  : > "$MARK"
   run_pipe "$mode"
 }
 
