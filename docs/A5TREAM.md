@@ -4,7 +4,7 @@
 
 What the listener gets is exact. For every second, 48000 samples come out, whatever the network does. A tick (1/5 s) that did not arrive in time is silence of exactly its length, so the sound after it is still in its right place.
 
-To get started on a new machine, see `A5TREAM-START.md`.
+To get started on a new machine, see `A5TREAM-START.md`. To save a link under a name and start it with `a5tream NAME`, see `A5TREAM-LAUNCH.md`.
 
 ## Setting up
 
