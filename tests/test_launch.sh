@@ -8,7 +8,7 @@ ROOT=$PWD
 BASE=$(( 20000 + RANDOM % 9000 ))
 mkdir -p "$W/bin" "$W/home/.local/etc/a5tream"
 
-# records silence at the speed of a card, and fails for a card called Gone
+# records silence at the speed of a card, and fails for a card called Gone. with FAKE_DEAF it misses the first interrupt
 cat > "$W/bin/arecord" << 'F'
 #!/bin/bash
 [ "$1" = -l ] && { echo "card 0: Fake [Fake card], device 0: x [x]"; exit 0; }
@@ -16,6 +16,7 @@ case "$*" in *Gone*) echo "no such card" >&2; exit 1 ;; esac
 seconds=0
 while [ $# -gt 0 ]; do [ "$1" = -d ] && seconds=$2; shift; done
 [ "$seconds" != 0 ] && exec head -c $(( seconds * 384000 )) /dev/zero
+[ -n "${FAKE_DEAF:-}" ] && trap 'trap - INT' INT
 while true; do
   head -c 76800 /dev/zero
   sleep 0.2
@@ -198,6 +199,27 @@ done
 
 sleep 1
 pgrep -f "$W" > /dev/null && fail "an early stop left something: $(pgrep -af "$W")"
+
+# a part of the pipe that missed the interrupt gets another
+set -m
+FAKE_DEAF=1 bin/a5tream left > /dev/null 2>&1 &
+L=$!
+set +m
+sleep 2
+kill -INT $L
+
+for i in $(seq 80); do
+  kill -0 $L 2> /dev/null || break
+  sleep 0.1
+done
+
+if kill -0 $L 2> /dev/null; then
+  fail "a part that missed the interrupt was waited for"
+  pkill -KILL -f "$W"
+  kill -KILL $L
+fi
+
+wait $L
 
 if timeout 10 bin/a5tream-setup.sh made < /dev/null > /dev/null 2>&1; then
   fail "setup went on with no answers"

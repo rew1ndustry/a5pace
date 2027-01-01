@@ -293,6 +293,8 @@ stop() {
 
 # run the pipe, wait for all of it, and give a5tream's exit status
 run_pipe() {
+  local i
+
   TMP=$(mktemp -d) || die "no temporary folder"
   trap 'rm -rf "$TMP" "${MARK:-}"' EXIT
 
@@ -322,9 +324,19 @@ run_pipe() {
     stop
   fi
 
-  # a signal ends a wait early, so wait until nothing of the pipe is left
+  # a signal ends a wait early, so wait until nothing of the pipe is left. a part that was only just starting can miss
+  # the interrupt, so it is given again every second
   while kill -0 -- "-$GROUP" 2> /dev/null; do
-    wait 2> /dev/null
+    if [ -e "$TMP/stop" ]; then
+      for (( i = 0; i < 10; i++ )); do
+        kill -0 -- "-$GROUP" 2> /dev/null || break 2
+        sleep 0.1
+      done
+
+      stop
+    else
+      wait 2> /dev/null
+    fi
   done
 
   return "$(cat "$TMP/status" 2> /dev/null || echo 1)"
