@@ -5,6 +5,8 @@
 #   slow   a line too slow for all the bits, both ways: fewer bits live, the rest filled in afterwards
 #   cuts   a line that loses packets and is cut twice
 #   kill   one side is killed with -9 and started again with other sound, on the same store
+#   whole  stopped by hand on a good line: no warning, no claim of more than is known
+#   dead   the other side is killed, and this one plays on
 #   finish stopped before all is filled in, then completed with --finish
 #   idle   quiet input: whole blocks arrive while the input is still open
 #   meet   through the meeting page (needs php)
@@ -172,9 +174,16 @@ cuts() {
   same c1 c2 c1=a12.pcm c2=b12.pcm
 }
 
-# on a good line, stopped once all is filled in: no warning. the side that is stopped first is the one asked
+# quiet noise, as of a room with an open microphone: under 14 bits, so idle, and not all zeros
+noise() {
+  python3 -c 'import array, os, sys
+a = array.array("i", os.urandom(384000 * 60))
+sys.stdout.buffer.write(array.array("i", (x >> 18 for x in a)).tobytes())'
+}
+
+# on a good line, stopped by hand: no warning, and no claim of more than is known. the first to stop is the one asked
 whole() {
-  head -c $(( 384000 * 60 )) /dev/zero > "$W/zero2.pcm"
+  noise > "$W/zero2.pcm"
   side w1 zero2.pcm --room whole --port $(( BASE + 23 )) --peer "127.0.0.1:$(( BASE + 24 ))" &
   x=$!
   side w2 zero2.pcm --room whole --port $(( BASE + 24 )) --peer "127.0.0.1:$(( BASE + 23 ))" &
@@ -184,8 +193,25 @@ whole() {
   wait $x
   kill -TERM $y
   wait $y
-  grep -q 'both stores have everything' "$W/w1.log" || fail "w1 warned on a good line: $(tail -6 "$W/w1.log")"
+  grep -q 'all but the last moments' "$W/w1.log" || fail "w1 on a good line: $(tail -6 "$W/w1.log")"
+  grep -q 'both stores have everything' "$W/w1.log" && fail "w1 claimed what it cannot know: $(tail -6 "$W/w1.log")"
   grep -q 'NOT COMPLETE' "$W/w1.log" && fail "w1 warned on a good line: $(tail -6 "$W/w1.log")"
+}
+
+# the other side dies, and this one plays on: it must not say that the stores are complete
+dead() {
+  side d1 zero3.pcm --room dead --port $(( BASE + 25 )) --peer "127.0.0.1:$(( BASE + 26 ))" &
+  x=$!
+  side d2 zero3.pcm --room dead --port $(( BASE + 26 )) --peer "127.0.0.1:$(( BASE + 25 ))" &
+  y=$!
+  sleep 10
+  pkill -KILL -P $y
+  wait $y 2> /dev/null
+  sleep 10
+  kill -TERM $x
+  wait $x
+  grep -q 'has not confirmed the last' "$W/d1.log" || fail "d1 after its peer died: $(tail -6 "$W/d1.log")"
+  grep -q 'stores have' "$W/d1.log" && fail "d1 said all was well after its peer died: $(tail -6 "$W/d1.log")"
 }
 
 # stopped on a slow line before filling in was done: each says so, and --finish completes the stores
@@ -193,7 +219,7 @@ finish() {
   bin/a5line $(( BASE + 22 )) 127.0.0.1:$(( BASE + 20 )) rate=900 rate_up=900 delay=25 < /dev/null 2> /dev/null &
   l=$!
   : > "$W/empty"
-  head -c $(( 384000 * 60 )) /dev/zero > "$W/zero.pcm"
+  noise > "$W/zero.pcm"
 
   side f1 a12.pcm --room fin --port $(( BASE + 20 )) &
   x=$!
@@ -211,14 +237,16 @@ finish() {
     : > "$W/$n.log"
   done
 
-  # one side finishes while the other goes on sending
+  # one side finishes while the other goes on sending: it has been at it long enough to be idle, so that what it
+  # sends live arrives at 8 bits
+  side f2 zero.pcm --room fin --port $(( BASE + 21 )) --peer "127.0.0.1:$(( BASE + 20 ))" &
+  y=$!
+  sleep 5
+  start=$SECONDS
   side f1 empty --room fin --port $(( BASE + 20 )) --finish &
   x=$!
-  ( while head -c 76800 /dev/zero; do sleep 0.2; done ) 2> /dev/null |
-    timeout 90 bin/a5tream both --config /dev/null --key-file "$W/key" --store "$W/f2" --room fin \
-      --port $(( BASE + 21 )) --peer "127.0.0.1:$(( BASE + 20 ))" > /dev/null 2> "$W/f2.log" &
-  y=$!
   ended f1 $x
+  [ $(( SECONDS - start )) -le 25 ] || fail "f1 took $(( SECONDS - start )) s to finish against an open microphone"
   grep -q 'both stores have everything' "$W/f1.log" || fail "f1 finished without saying so: $(tail -5 "$W/f1.log")"
   kill -TERM $y
   wait $y
@@ -293,7 +321,8 @@ meet() {
   same m1 m2 m1=a6.pcm m2=b6.pcm
 }
 
-parts="good slow cuts killed whole finish idle"
+head -c $(( 384000 * 60 )) /dev/zero > "$W/zero3.pcm"
+parts="good slow cuts killed whole dead finish idle"
 with="and through the meeting page"
 if command -v php > /dev/null; then
   parts="$parts meet"

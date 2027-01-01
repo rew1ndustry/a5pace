@@ -1019,7 +1019,8 @@ static const char USAGE[] =
     "  --until-full        stop when both inputs have ended and both stores have everything\n"
     "  --finish            to fill in what a stopped link left out: stop when both stores have everything, even "
     "while\n"
-    "                      the other side still plays. give it no sound: < /dev/null > /dev/null\n"
+    "                      the other side still plays: what it had when met is fetched. no sound: < /dev/null > "
+    "/dev/null\n"
     "\n"
     "  --map FILE          write what each tick was: its place, play gap hold wait or bad, and the sender's tick\n"
     "                      both: and how many of its 60 blocks were missing\n";

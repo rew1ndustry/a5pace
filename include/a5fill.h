@@ -10,8 +10,9 @@
    for one thread, the network's. numbers in a body are little endian:
 
      RUNS   who (16), flags: 1 my input has ended, 2 I have all of yours and it has ended,
-            4 I have all of yours that is due; blocks of this run so far (4); all my older
-            runs (2); n (1), and for each: run (8), blocks (4). the older runs are told a few at a time
+            4 I have all of your older runs; blocks of this run so far (4); all my older
+            runs (2); n (1), and for each: run (8), blocks (4); then the block of your run of now up to which I have it
+            whole (4). the older runs are told a few at a time
      WANT   batch (4), run (8), n (1), and for each: first (4), blocks (2), the level held (1)
      DONE   batch (4), n (1), and for each: first (4), blocks (2): these I do not have myself
      FILL   the head below, run (8), and blocks at all 32 bits, coded
@@ -73,8 +74,12 @@ int a5fill_other_full( A5Fill *f );
 /* how it stands */
 A5FillCount a5fill_count( A5Fill *f );
 
-/* for the end: the other side said it has all of ours that was due, whether or not our input has ended */
-int a5fill_other_has( A5Fill *f );
+/* for the end: how many blocks at the end of our run the other side has not said that it holds. 0: it has all, older
+   runs too. -1: it never said that it had our older runs, so nothing is known */
+int64_t a5fill_unconfirmed( A5Fill *f );
+
+/* to finish what stopped links left: of a run still being made, only what it had when we first heard of it is due */
+void a5fill_finishing( A5Fill *f );
 
 /* for the end: blocks of the other side's sound not here whole, not counting live sound not yet due. part: at fewer
    bits; none: missing */

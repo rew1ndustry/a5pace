@@ -74,11 +74,11 @@ To fill in what is left:
 a5tream ur22c --finish
 ```
 
-It opens no sound card, sends no sound and plays none. It stops by itself when both stores have everything, and says so. The other side must be running with the same store, either with `--finish` too or as an ordinary link. While the other side plays over a slow line, it may only finish once they pause.
+It opens no sound card, sends no sound and plays none. It stops by itself when both stores have everything, and says so. The other side must be running with the same store, either with `--finish` too or as an ordinary link. It fetches what the other side had when they met. What that side plays afterwards belongs to its own link.
 
 - The warning is on the terminal where the link ran, also when `--stop` ended it.
 - After `kill -9` or a power cut there is no warning. `--finish` finds the gaps all the same.
-- The report knows this side's sound only as far as the other has played it. The last second or two are the other side's to report.
+- The report claims only what the other side has confirmed. After an ordinary stop the last second or two were still on their way: it says so calmly, without `NOT COMPLETE`. More than 3 s, as when the other side has died, is `NOT COMPLETE`.
 - If the other side has since started with a new store, its older sound cannot be had any more, and `--finish` says how much.
 - An echo kept by `a5tream-echo.sh` throws its store away after five minutes alone, or when its `a5tream` restarts. Finish before that.
 - Both sides need this version. An older one never says that it has all of yours, so you are always warned.

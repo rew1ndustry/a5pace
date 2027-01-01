@@ -420,9 +420,7 @@ static void care( Both *b, int64_t now )
     {
     if( now - b->reported >= REPORT_MS )
       report( b, now );
-    // to finish, nothing is waited for as live sound: all that the other has is due
-    int64_t past = b->begun ? (int64_t)a5ear_next( b->ear ) * A5EAR_TICK : -1;
-    a5fill_past( b->fill, b->o->finish ? INT32_MAX : past );
+    a5fill_past( b->fill, b->begun ? (int64_t)a5ear_next( b->ear ) * A5EAR_TICK : -1 );
     uint32_t blocks;
     if( b->begun && a5fill_other_ended( b->fill, &blocks ) )
       a5ear_end( b->ear, blocks );
@@ -540,6 +538,7 @@ static void command( void *user, int client, const char *line )
 /* ------------------------------------------------------------------ what is left over */
 
 #define PER_S ( 48000.0 / A5K_BLOCK ) /* blocks in a second */
+#define TAIL ( 3 * 48000 / A5K_BLOCK ) /* so much at the end is always on its way when a link is stopped */
 
 // while finishing: how far it is
 static void progress( Both *b, int64_t now )
@@ -552,18 +551,19 @@ static void progress( Both *b, int64_t now )
     say( "waiting for the other side" );
     return;
     }
-  A5FillCount c = a5fill_count( b->fill );
-  say( "filling in: %.1f s of the other side's sound still to come here",
-       (double)( c.part + c.none ) / PER_S );
+  int64_t part, none;
+  a5fill_due( b->fill, &part, &none );
+  say( "filling in: %.1f s of the other side's sound still to come here", (double)( part + none ) / PER_S );
   }
 
-// at the end: what of either side's sound did not get to the other's store, and what to do about it. memory only, so
-// that a stop is not held up
+// at the end: what of either side's sound did not get to the other's store, and what to do about it. nothing is
+// claimed that is not known. memory only, so that a stop is not held up
 static void left_over( Both *b )
   {
   const char *name = getenv( "A5TREAM_NAME" );
   uint32_t mine = a5say_blocks( b->say );
-  int more = 0;
+  int more = 0;  // something is lacking
+  int64_t tail = 0; // and so little of the end that it is only not confirmed yet
 
   if( ! b->met )
     {
@@ -579,44 +579,63 @@ static void left_over( Both *b )
     int64_t part, none;
     a5fill_due( b->fill, &part, &none );
 
-    if( ! c.full )
+    // the other side's sound, here. what is due and still lacking when all has been asked for is not in the other's
+    // store either; what is not due is, when finishing, what the other has made since
+    int64_t lacking = c.part + c.none, gone = c.full ? part + none : 0;
+    int64_t last = b->o->finish ? c.full ? 0 : part + none : lacking - gone;
+    if( gone )
+      say( "%.1f s of the other side's sound cannot be had any more: it does not have them either",
+           (double)gone / PER_S );
+    if( c.known < c.runs )
       {
-      if( c.part || c.none )
-        say( "NOT COMPLETE: of the other side's sound, %.1f s are here at fewer bits and %.1f s are missing",
-             (double)c.part / PER_S, (double)c.none / PER_S );
-      else
-        say( "NOT COMPLETE: it is not known whether all of the other side's sound is here" );
+      say( "NOT COMPLETE: it is not known whether all of the other side's sound is here" );
+      more = 1;
+      }
+    else if( last > ( b->o->finish ? 0 : TAIL ) )
+      {
+      say( "NOT COMPLETE: of the other side's sound, %.1f s are here at fewer bits and %.1f s are missing",
+           (double)c.part / PER_S, (double)c.none / PER_S );
       more = 1;
       }
     else
-      {
-      // all has been asked for, so what is due and still lacking is not in the other's store either
-      if( part || none )
-        say( "%.1f s of the other side's sound cannot be had any more: it does not have them either",
-             (double)( part + none ) / PER_S );
-      if( c.part + c.none > part + none )
-        {
-        say( "NOT COMPLETE: the last %.1f s of the other side's sound are not all here yet",
-             (double)( c.part + c.none - part - none ) / PER_S );
-        more = 1;
-        }
-      }
+      tail += last;
 
-    if( ! a5fill_other_has( b->fill ) )
+    // this side's sound, there
+    int64_t left = a5fill_unconfirmed( b->fill );
+    if( left < 0 )
       {
-      say( "NOT COMPLETE: the other side has not said that it has all of this side's sound" );
+      say( "NOT COMPLETE: the other side has not said that it has this side's sound" );
       more = 1;
       }
-    if( ! more )
-      say( "both stores have everything that can be had" );
+    else if( left > TAIL )
+      {
+      say( "NOT COMPLETE: the other side has not confirmed the last %.1f s of this side's sound", (double)left / PER_S );
+      more = 1;
+      }
+    else
+      tail += left;
+
+    if( ! b->with )
+      {
+      say( "NOT COMPLETE: the other side is not there now, and what it may have recorded since is not known" );
+      more = 1;
+      }
+
+    if( ! more && b->o->finish )
+      say( "both stores have everything up to when this began" );
+    else if( ! more && tail )
+      say( "the stores have all but the last moments: up to %.1f s were still on their way", (double)tail / PER_S );
+    else if( ! more )
+      say( "both stores have everything" );
     }
 
-  if( ! more )
+  if( ! more && ! tail )
     return;
+  const char *what = more ? "to finish" : "to make sure of them";
   if( name )
-    say( "to finish, with the other side running: a5tream %s --finish", name );
+    say( "%s, with the other side running: a5tream %s --finish", what, name );
   else
-    say( "to finish, with the other side running: the same again with --finish < /dev/null > /dev/null" );
+    say( "%s, with the other side running: the same again with --finish < /dev/null > /dev/null", what );
   }
 
 /* ------------------------------------------------------------------ the threads */
@@ -732,6 +751,8 @@ int run_both( Options *o )
     say( "cannot open the store %s: %s", o->store, errno == EBUSY ? "another program has it" : strerror( errno ) );
     return 2;
     }
+  if( o->finish )
+    a5fill_finishing( b->fill );
   if( pthread_create( &net, NULL, network, b ) || pthread_create( &in, NULL, reader, b ) )
     die( "cannot start a thread" );
   pthread_detach( in );

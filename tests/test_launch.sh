@@ -194,7 +194,7 @@ R=$!
 set +m
 wait $L || fail "--finish did not end well: $(tail -5 "$W/fin1.log")"
 wait $R || fail "--finish with no card there did not end well: $(tail -5 "$W/fin2.log")"
-grep -q 'both stores have everything' "$W/fin1.log" || fail "--finish did not say it was done: $(tail -5 "$W/fin1.log")"
+grep -q 'both stores have everything up to when this began' "$W/fin1.log" || fail "--finish did not say it was done: $(tail -5 "$W/fin1.log")"
 
 # setup: the answers of one run, and return to keep them in the next
 export A5TREAM_ASK=pipe

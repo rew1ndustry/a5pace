@@ -73,6 +73,12 @@ struct A5Fill
   int64_t past;
   Theirs *their;
   int theirs, full;
+  int finishing, goal_known; /* to finish: the blocks of the other's run of now when first told are the goal */
+  uint32_t goal;
+  uint32_t upto;              /* of the other's run of now, all before this is here whole */
+  int older;                  /* and all of its older runs */
+  uint32_t other_upto;        /* and what it last said of ours */
+  int other_said;             /* it has said so at least once */
   unsigned news; /* counts what we are told of the other side's runs, so that `full` is never said of an older state */
 
   /* what we ask for */
@@ -303,6 +309,18 @@ static void note_gone( A5Fill *f )
     }
   }
 
+// up to where a run is due. a run of now is due as far as it has been played or, to finish, as far as it went when
+// first heard of. m is held
+static uint32_t due_end( A5Fill *f, const Theirs *t )
+  {
+  uint32_t end = t->blocks;
+  if( memcmp( t->run, f->live, 8 ) || f->other_flags & 1 )
+    return end;
+  if( f->finishing )
+    return f->goal < end ? f->goal : end;
+  return f->past < 0 ? 0 : f->past < end ? (uint32_t)f->past : end;
+  }
+
 // the next batch to ask for, when the last is done
 static void ask( A5Fill *f, int all_open )
   {
@@ -324,6 +342,36 @@ static void ask( A5Fill *f, int all_open )
   int32_t pcm[A5K_BLOCK * A5K_CH];
   a5keep_get( f->mine, 0, 1, pcm, NULL, NULL );
 
+  // how far the other's sound is here whole: told to it, so that it knows what it need not doubt
+  int older = 0, older_missing = 0;
+  uint32_t upto = 0;
+  for( int i = 0; i < n; i++ )
+    {
+    Theirs *t = f->their + i;
+    if( ! t->r || memcmp( t->who, who, 16 ) )
+      continue;
+    pthread_mutex_lock( &f->m );
+    uint32_t limit = due_end( f, t );
+    int live = ! memcmp( t->run, f->live, 8 );
+    pthread_mutex_unlock( &f->m );
+    Body unused;
+    int lacking = look( f, t, limit, &unused ) > 0;
+    if( live )
+      upto = t->at;
+    else
+      {
+      older++;
+      older_missing |= lacking;
+      }
+    }
+  pthread_mutex_lock( &f->m );
+  if( news == f->news )
+    {
+    f->upto = upto;
+    f->older = all_open && older >= f->other_runs && ! older_missing;
+    }
+  pthread_mutex_unlock( &f->m );
+
   int known = 0, missing = 0;
   for( int i = 0; i < n && ! missing; i++ )
     {
@@ -331,10 +379,8 @@ static void ask( A5Fill *f, int all_open )
     if( ! t->r || memcmp( t->who, who, 16 ) )
       continue;
     pthread_mutex_lock( &f->m );
-    uint32_t limit = t->blocks;
+    uint32_t limit = due_end( f, t );
     int live = ! memcmp( t->run, f->live, 8 );
-    if( live && ! ( f->other_flags & 1 ) )
-      limit = f->past < 0 ? 0 : f->past < limit ? (uint32_t)f->past : limit;
     pthread_mutex_unlock( &f->m );
     known += ! live;
 
@@ -665,6 +711,9 @@ void a5fill_with( A5Fill *f, const unsigned char run[8] )
     memcpy( f->live, run, 8 );
     f->with = 1;
     f->who_known = f->other_flags = f->other_runs = f->full = 0;
+    f->goal_known = f->other_said = 0;
+    f->goal = f->upto = f->other_upto = 0;
+    f->older = 0;
     f->news++;
     f->past = -1;
     f->asking = f->done = 0;
@@ -718,6 +767,19 @@ static void on_runs( A5Fill *f, const unsigned char *b, size_t n )
       if( ! t->closed )
         t->closed = 1;
       }
+  if( ! f->goal_known )
+    {
+    f->goal = asp_ld32( b + 18 );
+    f->goal_known = 1;
+    }
+  size_t more = 25 + 12 * (size_t)b[24];
+  if( n >= more + 4 )
+    {
+    uint32_t upto = asp_ld32( b + more );
+    if( upto > f->other_upto )
+      f->other_upto = upto;
+    f->other_said |= b[17] >> 2 & 1;
+    }
   f->who_known = 1;
   }
 
@@ -810,7 +872,7 @@ static size_t tell_runs( A5Fill *f, unsigned char *b )
   {
   b[0] = RUNS;
   memcpy( b + 1, f->me, 16 );
-  b[17] = (unsigned char)( ( f->ended ? 1 : 0 ) | ( f->full && f->other_flags & 1 ? 2 : 0 ) | ( f->full ? 4 : 0 ) );
+  b[17] = (unsigned char)( ( f->ended ? 1 : 0 ) | ( f->full && f->other_flags & 1 ? 2 : 0 ) | ( f->older ? 4 : 0 ) );
   asp_st32( b + 18, f->blocks );
   b[22] = (unsigned char)f->olds;
   b[23] = (unsigned char)( f->olds >> 8 );
@@ -822,7 +884,9 @@ static size_t tell_runs( A5Fill *f, unsigned char *b )
     memcpy( b + 25 + 12 * i, f->old[f->told].run, 8 );
     asp_st32( b + 33 + 12 * i, f->old_blocks[f->told] );
     }
-  return 25 + 12 * (size_t)n;
+  size_t len = 25 + 12 * (size_t)n;
+  asp_st32( b + len, f->upto );
+  return len + 4;
   }
 
 // what there is to say now
@@ -890,13 +954,25 @@ int a5fill_other_full( A5Fill *f )
   return full;
   }
 
-// how it stands
-int a5fill_other_has( A5Fill *f )
+// what the other side has not said it holds
+int64_t a5fill_unconfirmed( A5Fill *f )
+  {
+  int64_t left = -1;
+  pthread_mutex_lock( &f->m );
+  if( f->who_known && f->other_flags & 2 )
+    left = 0;
+  else if( f->other_said )
+    left = f->blocks > f->other_upto ? f->blocks - f->other_upto : 0;
+  pthread_mutex_unlock( &f->m );
+  return left;
+  }
+
+// only what was there at the start is to be fetched
+void a5fill_finishing( A5Fill *f )
   {
   pthread_mutex_lock( &f->m );
-  int has = f->who_known && f->other_flags & 4;
+  f->finishing = 1;
   pthread_mutex_unlock( &f->m );
-  return has;
   }
 
 // what is due and not here whole
@@ -910,10 +986,8 @@ void a5fill_due( A5Fill *f, int64_t *part, int64_t *none )
     if( ! t->r || memcmp( t->who, f->who, 16 ) )
       continue;
 
-    // the same end as when asking: a live run is due as far as it has been played
-    uint32_t end = t->blocks, at = 0;
-    if( ! memcmp( t->run, f->live, 8 ) && ! ( f->other_flags & 1 ) )
-      end = f->past < 0 ? 0 : f->past < end ? (uint32_t)f->past : end;
+    // the same end as when asking
+    uint32_t end = due_end( f, t ), at = 0;
 
     A5KeepSpan s[SPANS];
     int got;
@@ -927,6 +1001,7 @@ void a5fill_due( A5Fill *f, int64_t *part, int64_t *none )
   pthread_mutex_unlock( &f->m );
   }
 
+// how it stands
 A5FillCount a5fill_count( A5Fill *f )
   {
   A5FillCount c;
