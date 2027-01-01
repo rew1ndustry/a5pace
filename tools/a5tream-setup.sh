@@ -54,6 +54,7 @@ choose_card() {
   local id
   local number
   local long
+  local chosen
   local i
 
   if [ "$way" = play ]; then
@@ -91,10 +92,11 @@ choose_card() {
       echo "$ANSWER opens well."
       return
     else
+      chosen=$ANSWER
       ask "Keep it all the same (y/n)" n
 
       if [ "$ANSWER" = y ]; then
-        ANSWER=$now
+        ANSWER=$chosen
         return
       fi
     fi
@@ -182,8 +184,8 @@ measure() {
     side=${SET[from]:-both}
   fi
 
-  ask "Which side of the input is sent (left, right, both)" "$side"
-  SET[from]=$ANSWER
+  SET[from]=$side
+  ask_for from "Which side of the input is sent (left, right, both)"
 
   echo
   echo "Now be quiet for 3 seconds, so that the hiss of the card can be measured."
@@ -201,8 +203,7 @@ measure() {
     fi
   fi
 
-  ask "The input is idle under how many bits (0: never)" "${SET[idle]:-20}"
-  SET[idle]=$ANSWER
+  ask_for idle "The input is idle under how many bits (0: never)" 20
 }
 
 # write the settings, for this user's eyes only

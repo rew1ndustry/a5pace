@@ -148,6 +148,28 @@ printf '%s\n' "" "" none "" none "" "" "" "" "" "" |
   timeout 60 bin/a5tream-setup.sh made > "$W/setup2.log" 2>&1 || fail "setup again failed: $(cat "$W/setup2.log")"
 [ "$(grep -v '^#' "$ETC/a5tream/made.conf")" = "$got" ] || fail "return did not keep the settings"
 
+# a card that cannot be opened now may be kept, and wrong answers are asked again
+printf '%s\n' hw:CARD=Gone y none none sideways right none lots 19 none none none none |
+  timeout 60 bin/a5tream-setup.sh kept > "$W/setup3.log" 2>&1 || fail "setup of a busy card failed: $(cat "$W/setup3.log")"
+
+for want in rec=hw:CARD=Gone from=right idle=19; do
+  grep -qx "$want" "$ETC/a5tream/kept.conf" || fail "setup did not save $want: $(cat "$ETC/a5tream/kept.conf")"
+done
+
+# stopped at any moment of the start, nothing is left running
+for wait in 0.02 0.05 0.08 0.11 0.14 0.17 0.2 0.25 0.3; do
+  set -m
+  bin/a5tream left > /dev/null 2>&1 &
+  L=$!
+  set +m
+  sleep $wait
+  kill -INT $L
+  wait $L
+done
+
+sleep 1
+pgrep -f "$W" > /dev/null && fail "an early stop left something: $(pgrep -af "$W")"
+
 if timeout 10 bin/a5tream-setup.sh made < /dev/null > /dev/null 2>&1; then
   fail "setup went on with no answers"
 fi

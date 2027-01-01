@@ -264,13 +264,20 @@ middle() {
 # stop the whole pipe. interrupt is what a5tream closes its store on
 stop() {
   : > "$TMP/stop"
-  kill -INT -- "-$GROUP" 2> /dev/null
+
+  if [ -n "$GROUP" ]; then
+    kill -INT -- "-$GROUP" 2> /dev/null
+  fi
 }
 
 # run the pipe, wait for all of it, and give a5tream's exit status
 run_pipe() {
   TMP=$(mktemp -d) || die "no temporary folder"
   trap 'rm -rf "$TMP"' EXIT
+
+  # from here on a stop is never lost: one that comes before the pipe is known is carried out below
+  GROUP=""
+  trap stop INT TERM HUP
 
   # job control: the pipe gets a process group of its own, so that it can be stopped as one
   set -m
@@ -289,7 +296,10 @@ run_pipe() {
 
   GROUP=$(jobs -p)
   set +m
-  trap stop INT TERM HUP
+
+  if [ -e "$TMP/stop" ]; then
+    stop
+  fi
 
   # a signal ends a wait early, so wait until nothing of the pipe is left
   while kill -0 -- "-$GROUP" 2> /dev/null; do
