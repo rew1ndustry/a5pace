@@ -263,7 +263,7 @@ bin/a5hell: src/a5hell.c build/a5term.o build/a5map.o build/a5mixer.o build/ctlc
 
 # live sound over the network (docs/A5TREAM.md). the parts that decide are apart from the sockets, so tests can drive them
 STREAM = build/a5seal.o build/a5chunk.o build/a5rate.o build/a5jit.o
-build/a5seal.o build/a5chunk.o build/a5rate.o build/a5jit.o build/a5meet.o: build/%.o: src/%.c
+build/a5seal.o build/a5chunk.o build/a5rate.o build/a5jit.o build/a5meet.o build/a5keep.o: build/%.o: src/%.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(INC) -c -o $@ $<
 # a5tream stands alone: no database, so that a machine that only listens needs little
@@ -282,6 +282,10 @@ install-a5tream: bin/a5tream
 bin/test_stream: tests/test_stream.c $(STREAM) build/libaspace.a $(SQL_OBJ)
 	@mkdir -p bin
 	$(CC) $(CFLAGS) $(INC) -o $@ tests/test_stream.c $(STREAM) build/libaspace.a $(SQL_OBJ) $(FLAC_LIBS) $(SQL_LIBS)
+# the store of what was said and heard
+bin/test_keep: tests/test_keep.c build/a5keep.o build/aspchip.o
+	@mkdir -p bin
+	$(CC) $(CFLAGS) $(INC) -o $@ tests/test_keep.c build/a5keep.o build/aspchip.o -lpthread
 # a bad line in a box, and a sound that can be checked: for testing only
 bin/a5line: tools/a5line.c build/a5meet.o build/a5seal.o build/sha256.o
 	@mkdir -p bin
@@ -299,7 +303,7 @@ bin/test_gate: tests/test_gate.c build/gate.o
 
 # the tests, several at once (tests/run.sh; JOBS=1 for one at a time). each makes its own artist, not yours
 UNIT = test_helpers test_chip test_codec test_takefile test_keeper test_job test_faults test_golden test_mixparse test_gate test_mix \
-       test_store test_tank test_tick test_sync test_core test_stream
+       test_store test_tank test_tick test_sync test_core test_stream test_keep
 ENDS = test_cal.sh test_runner.sh test_sdl.sh test_recover.sh test_start.sh test_export.sh test_import.sh test_web.sh \
        test_click.sh test_tream.sh test_embed.sh test_pure.sh test_rebuild.sh test_ur22c.py
 test: all $(UNIT:%=bin/%)
@@ -308,7 +312,7 @@ test: all $(UNIT:%=bin/%)
 # the unit tests again, built to stop at a bad memory access or undefined arithmetic. test_faults drops a running core on purpose
 # (as a kill does), so what that leaves behind is not looked for there
 SAN      = -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined
-SAN_OBJ  = $(LIBOBJ:build/%=build/san/%) $(STREAM:build/%=build/san/%)
+SAN_OBJ  = $(LIBOBJ:build/%=build/san/%) $(STREAM:build/%=build/san/%) build/san/a5keep.o
 SAN_UNIT = $(filter-out test_mixparse test_faults,$(UNIT))
 build/san/%.o: src/%.c src/schema_sql.h $(FLAC_DEP)
 	@mkdir -p build/san
