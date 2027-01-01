@@ -86,6 +86,12 @@ conf bad4 "before=rm -rf x" "rec=hw:0"
 refused bad4 "cannot be"
 conf bad5 "from=left"
 refused bad5 "names no card"
+
+# numbers a5tream would not take are refused before anything starts
+for line in idle=33 depth=4 buffer=100 most=20000 port=70000 card_ms=0; do
+  conf range "rec=hw:0" "$line"
+  refused range "cannot be"
+done
 [ -e "$W/run" ] && fail "something in a settings file was run"
 refused nosuch "a5tream send [options]"
 

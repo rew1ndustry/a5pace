@@ -57,7 +57,13 @@ good_device() {
   [[ $1 =~ ^(default|pulse|pipewire|(plug)?hw:[A-Za-z0-9_=,]+)$ ]]
 }
 
-# is VALUE right for NAME. an empty value is the same as no line at all
+# is VALUE a whole number from LEAST to MOST
+within() {
+  [[ $1 =~ ^[0-9]{1,7}$ ]] || return 1
+  (( 10#$1 >= $2 && 10#$1 <= $3 ))
+}
+
+# is VALUE right for NAME, by the limits a5tream itself has. an empty value is the same as no line at all
 good_value() {
   local name=$1
   local value=$2
@@ -71,8 +77,23 @@ good_value() {
     from)
       [[ $value =~ ^(left|right|both)$ ]]
       ;;
-    card_ms | buffer | most | max | depth | idle | port)
-      [[ $value =~ ^[0-9]{1,7}$ ]]
+    card_ms)
+      within "$value" 10 10000
+      ;;
+    buffer | most)
+      within "$value" 200 10000
+      ;;
+    max)
+      within "$value" 0 1000000
+      ;;
+    depth)
+      within "$value" 8 32
+      ;;
+    idle)
+      within "$value" 0 32
+      ;;
+    port)
+      within "$value" 0 65535
       ;;
     before)
       [ "$value" = ur22c-loopback-off ]
